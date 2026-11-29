@@ -136,11 +136,14 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
           combat.update(readInput(),shoulder);
           const boss = combat.enemies[0];
           if (boss && boss.action !== priorAction && boss.action.kind === 'windup' && tactics(boss).next === 'charge') sounds.play('charge');
+          if (combat.senkuChargeAt === combat.tick) sounds.play('iai');
+          if (combat.senkuAt === combat.tick) sounds.play('senku');
           if (combat.swingAt === combat.tick) sounds.play('swing');
           if (combat.impact?.tick === combat.tick || combat.blockedAt === combat.tick) sounds.play('hit');
           if (combat.blasts.some(b => b.tick === combat.tick)) sounds.play('blast');
           status.textContent = combat.bailoutAt !== null ? 'ベイルアウト' :
             combat.tick < combat.hitNoticeUntil ? '被弾' :
+            combat.senkuCharging ? '居合・旋空 構え' :
             combat.enemies.some(e=>e.species === 'bamster' && e.action.kind === 'windup') ? '砲撃予告' :
             combat.enemies.some(e=>e.species === 'marmod' && e.action.kind === 'windup' && tactics(e).next === 'charge') ? '突進予告' :
             combat.enemies.some(e=>e.action.kind === 'windup') ? '牽制斬り' :
@@ -172,11 +175,12 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
         item?.kind === 'blade' && item.blade === 'kogetsu') {
       const impact = combat.impact;
       const hit = impact && combat.tick-impact.tick < swordTiming.feedbackTicks
-        ? (impact.heavy ? '旋空' : '弧月')+' 命中　'+impact.damage : '';
-      const action = combat.tick-combat.senkuAt < swordTiming.feedbackTicks ? '旋空 発射' :
+        ? (impact.heavy ? '旋空弧月' : '弧月')+' 命中　'+impact.damage : '';
+      const action = combat.senkuCharging ? '居合・旋空 溜め中…' :
+        combat.tick-combat.senkuAt < swordTiming.feedbackTicks ? '旋空弧月！' :
         state.trion < catalog.blades.senku.cost ? '旋空にはトリオン18が必要' :
         combat.tick < state.triggers.mainReadyAt ? '弧月・旋空 準備中' :
-        '左クリックで斬撃　｜　Qで旋空';
+        '左クリック 斬撃 ｜ Q 居合・旋空弧月';
       hint = [action,hit].filter(Boolean).join('\n');
     }
     if (running && !countdown && combat.bailoutAt === null && combat.outcome === null && item?.kind === 'shooter') {
@@ -191,9 +195,13 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
     trionMeter.max = state.maxTrion;
     trionMeter.value = state.trion;
     trionMeter.dataset.low = String(state.trion <= state.maxTrion / 4);
+    const rack = [0,1,2].map(i => {
+      const name = gearName(state.loadout.main[i] ?? null);
+      return i === state.mainSlot ? `▶[${i+1}] ${name}` : `[${i+1}] ${name}`;
+    }).join('  ');
     const summary =
-      gearName(state.loadout.main[state.mainSlot]) + cubeText + '　' + '右クリック シールド　 E グラスホッパー' +
-      '\n' + '強化型モールモッド　'+Math.ceil(combat.enemies[0]?.hp ?? 0)+' / '+marmod.hp+(combat.enemies[0] && combat.enemies[0].hp <= marmod.hp/2 ? '　怒り' : '');
+      rack + cubeText + '\n右クリック シールド ｜ 地上E ステップ / 空中E 屋上跳躍' +
+      '\n強化型モールモッド　'+Math.ceil(combat.enemies[0]?.hp ?? 0)+' / '+marmod.hp+(combat.enemies[0] && combat.enemies[0].hp <= marmod.hp/2 ? '　怒り' : '');
     if (hud.textContent !== summary) hud.textContent = summary;
     const position = {
       x: previous.x + tickFraction * (state.position.x - previous.x),

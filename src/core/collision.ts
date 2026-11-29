@@ -19,11 +19,11 @@ function firstHit(origin: Vec3, delta: Vec3, half: Vec3) {
     const limit = delta[axis] > 0 ? upper - half[axis] : lower + half[axis];
     consider((limit - origin[axis]) / delta[axis], axis);
   }
-  for (const center of room.covers) {
+  for (const { center, halfSize } of room.buildings) {
     let entry = -Infinity, exit = Infinity;
     let face: Axis = 'x';
     for (const axis of axes) {
-      const extent = room.coverHalfSize[axis] + half[axis];
+      const extent = halfSize[axis] + half[axis];
       const offset = origin[axis] - center[axis];
       if (!delta[axis]) {
         if (Math.abs(offset) >= extent - 1e-10) exit = -Infinity;

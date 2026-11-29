@@ -6,18 +6,21 @@ export function duelSounds() {
       context ??= new AudioContext();
       void context.resume().catch(()=>{});
     },
-    play(kind: 'charge' | 'swing' | 'hit' | 'blast') {
+    play(kind: 'charge' | 'swing' | 'hit' | 'blast' | 'iai' | 'senku') {
       if (context?.state !== 'running') return;
       const tone = context.createOscillator(), gain = context.createGain();
       const now = context.currentTime;
       const [start,end,duration] = kind === 'charge' ? [180,780,0.7] as const :
         kind === 'swing' ? [1300,230,0.085] as const :
-        kind === 'blast' ? [110,28,0.34] as const : [125,38,0.17] as const;
-      tone.type = kind === 'blast' ? 'sawtooth' : kind === 'hit' ? 'sine' : 'triangle';
+        kind === 'blast' ? [110,28,0.34] as const :
+        kind === 'iai' ? [620,1650,0.24] as const :
+        kind === 'senku' ? [2100,140,0.22] as const : [125,38,0.17] as const;
+      tone.type = kind === 'blast' || kind === 'senku' ? 'sawtooth' : kind === 'hit' || kind === 'iai' ? 'sine' : 'triangle';
       tone.frequency.setValueAtTime(start,now);
       tone.frequency.exponentialRampToValueAtTime(end,now+duration);
       gain.gain.setValueAtTime(0.001,now);
-      gain.gain.exponentialRampToValueAtTime(kind === 'blast' ? 0.28 : kind === 'hit' ? 0.32 : 0.09,now+0.01);
+      const peak = kind === 'blast' || kind === 'senku' ? 0.28 : kind === 'hit' ? 0.32 : kind === 'iai' ? 0.14 : 0.09;
+      gain.gain.exponentialRampToValueAtTime(peak,now+0.01);
       gain.gain.exponentialRampToValueAtTime(0.001,now+duration);
       tone.connect(gain).connect(context.destination);
       tone.start(now);

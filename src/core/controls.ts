@@ -4,7 +4,7 @@ export function controls(active: () => boolean, signal: AbortSignal) {
   const held = new Set<string>();
   let edges: InputEdge[] = [];
   let dx = 0, dy = 0;
-  const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft','AltLeft','KeyQ','KeyE','KeyR','KeyF'];
+  const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft','AltLeft','KeyQ','KeyE','KeyR','KeyF','Digit1','Digit2','Digit3'];
   window.addEventListener('keydown', event => {
     if (!active() || !keys.includes(event.code)) return;
     event.preventDefault();
@@ -16,6 +16,9 @@ export function controls(active: () => boolean, signal: AbortSignal) {
     }
     if (event.code === 'KeyQ') edges.push({action:'senku'});
     if (event.code === 'KeyE') edges.push({action:'grasshopper'});
+    if (event.code === 'Digit1') edges.push({action:'selectMain',slot:0});
+    if (event.code === 'Digit2') edges.push({action:'selectMain',slot:1});
+    if (event.code === 'Digit3') edges.push({action:'selectMain',slot:2});
   }, { signal });
   for (const name of ['mousedown','mouseup'] as const) window.addEventListener(name, event => {
     if (active() && (event.button === 0 || event.button === 2)) edges.push({action:name === 'mousedown' ? 'press' : 'release',hand:event.button === 0 ? 'main' : 'sub'});

@@ -3,10 +3,10 @@ import { enemies, cornerClearance } from '../config/enemies';
 import type { EnemyKind, Vec3 } from '../types';
 
 function navigation(species: EnemyKind) {
-  const rectangles = room.covers.map(c => {
-    const x = room.coverHalfSize.x + enemies[species].halfSize.x + cornerClearance;
-    const z = room.coverHalfSize.z + enemies[species].halfSize.z + cornerClearance;
-    return {min:{x:c.x-x,z:c.z-z},max:{x:c.x+x,z:c.z+z}};
+  const rectangles = room.buildings.map(({ center, halfSize }) => {
+    const x = halfSize.x + enemies[species].halfSize.x + cornerClearance;
+    const z = halfSize.z + enemies[species].halfSize.z + cornerClearance;
+    return {min:{x:center.x-x,z:center.z-z},max:{x:center.x+x,z:center.z+z}};
   });
   const corners = rectangles.flatMap(r=>[r.min.x,r.max.x].flatMap(x=>[r.min.z,r.max.z].map(z=>({x,y:0,z}))))
     .sort((a,b)=>a.x-b.x || a.z-b.z);
@@ -55,4 +55,3 @@ export function waypoint(start: Vec3, goal: Vec3, species: EnemyKind): Vec3 {
   }
   return goal;
 }
-
