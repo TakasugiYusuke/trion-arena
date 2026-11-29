@@ -1,6 +1,5 @@
-import { AMMO, type Ammo } from '../types';
+import { AMMO, type Ammo, type EnemyKind, type Loadout, type MainTrigger, type SubTrigger } from '../types';
 const names: Record<Ammo,string> = {asteroid:'アステロイド',hound:'ハウンド',meteora:'メテオラ'};
-import type { Loadout, MainTrigger, SubTrigger } from '../types';
 
 type WeaponKey = 'kogetsu' | 'scorpion' | 'shooter' | 'rifle' | 'handgun';
 const weapons: Record<WeaponKey, string> = {
@@ -15,6 +14,16 @@ const presets: readonly Preset[] = [
 ];
 
 export function trainingGear(parent: HTMLElement) {
+  const oppRow = document.createElement('div');
+  oppRow.style.cssText = 'display:flex;gap:.5rem;align-items:center;justify-content:center;width:100%';
+  const oppSelect = document.createElement('select');
+  oppSelect.add(new Option('模擬隊員AI（アタッカー型）', 'agent'));
+  oppSelect.add(new Option('強化型モールモッド', 'marmod'));
+  const oppLabel = document.createElement('label');
+  oppLabel.append('対戦相手 ', oppSelect);
+  oppRow.append(oppLabel);
+  parent.append(oppRow);
+
   const presetBar = document.createElement('div');
   presetBar.style.cssText = 'display:flex;gap:.4rem;flex-wrap:wrap;justify-content:center;width:100%';
   parent.append(presetBar);
@@ -67,7 +76,10 @@ export function trainingGear(parent: HTMLElement) {
   }
 
   const sub: readonly [SubTrigger, SubTrigger, null, null] = [{kind:'shield'},{kind:'grasshopper'},null,null];
-  return (): Loadout => ({ main:[slots[0].read(),slots[1].read(),slots[2].read(),null], sub });
+  return (): { loadout: Loadout; species: EnemyKind } => ({
+    loadout: { main:[slots[0].read(),slots[1].read(),slots[2].read(),null], sub },
+    species: oppSelect.value as EnemyKind,
+  });
 }
 
 export function gearName(item: MainTrigger|SubTrigger|null) {

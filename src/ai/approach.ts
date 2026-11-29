@@ -13,7 +13,7 @@ function navigation(species: EnemyKind) {
 
   return {rectangles,corners};
 }
-const routes = {marmod:navigation('marmod'),bamster:navigation('bamster')};
+const routes = {marmod:navigation('marmod'),bamster:navigation('bamster'),agent:navigation('agent')};
 function clear(a: Vec3,b: Vec3,rectangles: ReturnType<typeof navigation>['rectangles']) {
   return rectangles.every(r=>{
     let enter = 0, exit = 1;

@@ -177,6 +177,28 @@ try {
   }
   assert.ok(sawBlast, 'Meteora must emit a blast event');
 
+  // Border Agent AI: frontal shield blocks normal hits, Iai Senku breaks shield, defeat emits bailoutPillar.
+  const agentMatch = new TrainingCombat(undefined, 'agent');
+  agentMatch.enemies[0].position = {x:0,y:0,z:8};
+  agentMatch.enemies[0].forward = {x:0,y:0,z:1};
+  agentMatch.enemies[0].action = {kind:'approach'};
+  // Advance 2 ticks so Agent raises frontal shield in sight
+  agentMatch.update(idle, shoulder);
+  agentMatch.update(idle, shoulder);
+  const hpBefore = agentMatch.enemies[0].hp;
+  // Iai Senku (85 * 1.4 = 119 > 90 shieldHp) should trigger Guard Break
+  agentMatch.update({...idle,edges:[{action:'senku'}]}, shoulder);
+  for (let t=1;t<=18;t++) agentMatch.update(idle, shoulder);
+  assert.ok(agentMatch.guardBreakAt > 0, 'Iai Senku should break Agent frontal shield');
+  assert.equal(agentMatch.enemies[0].hp, hpBefore, 'Shield should absorb the breaking hit');
+  // Defeating Agent triggers Bailout light pillar
+  agentMatch.enemies[0].hp = 1;
+  agentMatch.enemies[0].position = {x:agentMatch.player.position.x,y:agentMatch.player.position.y,z:agentMatch.player.position.z-1.2};
+  agentMatch.player.triggers.mainReadyAt = 0;
+  agentMatch.update({...idle,edges:[{action:'selectMain',slot:2},{action:'press',hand:'main'}]}, shoulder);
+  assert.equal(agentMatch.outcome, 'victory');
+  assert.ok(agentMatch.bailoutPillar !== null, 'Defeating Agent must trigger bailout pillar');
+
   const match = new TrainingCombat();
   assert.equal(match.enemies.length,1);
   match.enemies[0].hp = 0;
