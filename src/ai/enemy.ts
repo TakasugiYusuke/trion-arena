@@ -20,6 +20,10 @@ export function advanceEnemy(enemy: EnemyState, chest: Vec3, tick: number, flank
   const rage = enemy.species === 'marmod' && enemy.hp <= spec.hp/2;
   const charge = state?.next === 'charge';
   if (action.kind === 'windup') {
+    if (charge && action.endsAt-tick > footwork.chargeLockTicks) {
+      action.aimPoint = chest;
+      enemy.forward = toward(origin,chest);
+    }
     if (charge && tick > action.endsAt-footwork.chargeTravel) {
       chargeStep(enemy,action.aimPoint,tick-action.endsAt+footwork.chargeTravel);
     }
@@ -75,4 +79,3 @@ export function advanceEnemy(enemy: EnemyState, chest: Vec3, tick: number, flank
   const hit = slide(origin,{x:dx*ratio,y:0,z:dz*ratio},spec.halfSize);
   enemy.position = {x:hit.position.x,y:p.y,z:hit.position.z};
 }
-

@@ -7,7 +7,8 @@ export const swordTiming = {
 } as const;
 
 export const footwork = {
-  watchM: 6, watchTicks: 25, strafeMps: 3.1, backTicks: 12, backMps: 7.2,
-  chargeM: 5.2, rageSpeed: 1.3, rageWatch: 12, rageRecovery: 120, ragePokeRecovery: 18, weaveTicks: 22, chargeWindup: 72, chargeTravel: 3, chargeStopM: 1.15,
+  watchM: 6, watchTicks: 10, strafeMps: 3.1, backTicks: 12, backMps: 7.2,
+  chargeM: 5.2, rageSpeed: 1.15, rageWatch: 5, rageRecovery: 120, ragePokeRecovery: 18, weaveTicks: 22,
+  chargeWindup: 72, chargeTravel: 3, chargeLockTicks: 6, chargeStopM: 1.15,
   chargeRecovery: 90, chargeDamage: 48, recoilRad: 0.38,
 } as const;

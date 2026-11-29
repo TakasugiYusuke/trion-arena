@@ -1,7 +1,7 @@
 import type { EnemySpec, EnemyCatalog } from '../types';
 
 export const marmod = {
-  hp:660, halfSize:{x:0.55,y:0.65,z:0.8}, moveMps:6.2, detectM:70, attackM:2.2,
+  hp:660, halfSize:{x:0.55,y:0.65,z:0.8}, moveMps:9.0, detectM:70, attackM:2.2,
   damage:32, windupTicks:15, recoveryTicks:36,
 } satisfies EnemySpec;
 export const bamster = {
