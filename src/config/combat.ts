@@ -8,7 +8,7 @@ export const catalog = {
     extension: { cost: 8, damage: 32, rangeM: 4.2, cooldownTicks: 22 },
   },
   senkuSpeedMps: 48,
-  shield: { startCost: 6, upkeepPerSecond: 6, damageFactor: 0.35, cooldownTicks: 12 },
+  shield: { startCost: 6, upkeepPerSecond: 6, damageFactor: 0, cooldownTicks: 12 },
   grasshopper: { cost: 14, cooldownTicks: 48, horizontalMps: 12, verticalMps: 9 },
 } satisfies Pick<TriggerCatalog, 'blades' | 'senkuSpeedMps' | 'shield' | 'grasshopper'>;
 
