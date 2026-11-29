@@ -1,5 +1,5 @@
 import type { EntityId, Tick, Vec3 } from './game';
-export const ENEMIES = ['marmod', 'bamster'] as const;
+export const ENEMIES = ['marmod', 'bamster', 'agent'] as const;
 export type EnemyKind = typeof ENEMIES[number];
 export type EnemyAction =
   | { kind: 'search' | 'approach' }
@@ -24,7 +24,16 @@ export interface EnemySpec {
   windupTicks: number;
   recoveryTicks: number;
 }
+export interface AgentSpec extends EnemySpec {
+  shotSpeedMps: number;
+  shotRangeM: number;
+  shotDamage: number;
+  shieldHp: number;
+  shieldCooldown: number;
+  shieldBreakTicks: number;
+}
 export type EnemyCatalog = {
   marmod: EnemySpec;
   bamster: EnemySpec & { shotSpeedMps: number; shotRangeM: number };
+  agent: AgentSpec;
 };

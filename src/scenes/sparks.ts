@@ -13,7 +13,6 @@ export function sparkEffects(scene: THREE.Scene) {
   const particles: Particle[] = [];
   const seen = new Set<number>();
 
-  // Extended Senku blade + wide horizontal crescent flash
   const senkuGroup = new THREE.Group();
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xb8ffff, transparent: true, opacity: 0.95,
@@ -31,7 +30,6 @@ export function sparkEffects(scene: THREE.Scene) {
   senkuGroup.visible = false;
   scene.add(senkuGroup);
 
-  // Scorpion slash / extension emerald flash
   const scorpGroup = new THREE.Group();
   const scorpMat = new THREE.MeshBasicMaterial({
     color: 0x5effc4, side: THREE.DoubleSide, transparent: true, opacity: 0.9,
@@ -43,6 +41,15 @@ export function sparkEffects(scene: THREE.Scene) {
   scorpGroup.add(scorpBeam, scorpArc);
   scorpGroup.visible = false;
   scene.add(scorpGroup);
+
+  // Bailout light pillar when Border Agent is defeated
+  const pillarMat = new THREE.MeshBasicMaterial({
+    color: 0x9cf7ff, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.75, 24, 16, 1, true), pillarMat);
+  pillar.visible = false;
+  scene.add(pillar);
 
   const dirVec = new THREE.Vector3();
 
@@ -129,6 +136,17 @@ export function sparkEffects(scene: THREE.Scene) {
         scorpArc.rotation.z = -Math.PI / 2;
         scorpMat.opacity = Math.max(0, 0.9 * (1 - progress));
       }
+
+      const bp = combat.bailoutPillar;
+      const bpAge = bp ? visualTick - bp.tick : Infinity;
+      pillar.visible = !!bp && bpAge >= 0 && bpAge < 60;
+      if (bp && pillar.visible) {
+        const progress = bpAge / 60;
+        pillar.position.set(bp.point.x, bp.point.y + 12, bp.point.z);
+        const width = 1.1 - progress * 0.7;
+        pillar.scale.set(width, 1, width);
+        pillarMat.opacity = 0.85 * (1 - progress);
+      }
     },
     dispose() {
       for (const p of particles) { scene.remove(p.mesh); p.mesh.material.dispose(); }
@@ -137,6 +155,7 @@ export function sparkEffects(scene: THREE.Scene) {
       beam.geometry.dispose(); beamMat.dispose();
       fan.geometry.dispose(); fanMat.dispose();
       scorpBeam.geometry.dispose(); scorpArc.geometry.dispose(); scorpMat.dispose();
+      pillar.geometry.dispose(); pillarMat.dispose();
     },
   };
 }

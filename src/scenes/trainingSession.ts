@@ -1,5 +1,6 @@
 import { duelSounds } from './duelSounds';
-import { marmod } from '../config/enemies';
+import { agent, enemies, marmod } from '../config/enemies';
+import { agentState } from '../ai/agent';
 import { enemyFocus } from './enemyFocus';
 import { catalog } from '../config/combat';
 import { swordTiming } from '../config/melee';
@@ -39,10 +40,10 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
   const trionMeter = document.querySelector<HTMLProgressElement>('#trion-meter')!;
   const guide = document.querySelector<HTMLElement>('#shooter-guide')!;
   const sounds = duelSounds();
-  const newMatch = () => new TrainingCombat(selection());
+  const newMatch = () => { const { loadout, species } = selection(); return new TrainingCombat(loadout, species); };
   let combat = newMatch(), previous = combat.player.position;
   let previousYaw = combat.player.yawRad, previousPitch = combat.player.pitchRad;
-  let stopAge: number | null = null, victoryFrames = 0;
+  let stopAge: number | null = null, stopLimit: number = swordTiming.stop, victoryFrames = 0;
   let started = false, finished = false;
   let countdown = movement.countdownSeconds * TICK_HZ;
   let running = false, tickFraction = 0, last = performance.now();
@@ -113,10 +114,10 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
     if (running) {
       let elapsed = Math.min(movement.maxFrameSeconds, Math.max(0, now - last) / 1000) * TICK_HZ;
       if (stopAge !== null) {
-        const held = Math.min(elapsed,swordTiming.stop-stopAge);
+        const held = Math.min(elapsed,stopLimit-stopAge);
         stopAge += held;
         elapsed -= held;
-        if (stopAge >= swordTiming.stop) stopAge = null;
+        if (stopAge >= stopLimit) stopAge = null;
       }
       tickFraction += elapsed;
       while (tickFraction >= 1) {
@@ -129,36 +130,41 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
           status.textContent = countdown ? String(Math.ceil(countdown / TICK_HZ)) : '';
         } else if (finished) {
           victoryFrames++;
+          if (combat.bailoutPillar && victoryFrames < 55) continue;
           release(); break;
-
         } else {
           const priorAction = combat.enemies[0]?.action;
           combat.update(readInput(),shoulder);
           const boss = combat.enemies[0];
-          if (boss && boss.action !== priorAction && boss.action.kind === 'windup' && tactics(boss).next === 'charge') sounds.play('charge');
+          if (boss && boss.action !== priorAction && boss.action.kind === 'windup' && boss.species === 'marmod' && tactics(boss).next === 'charge') sounds.play('charge');
           if (combat.senkuChargeAt === combat.tick) sounds.play('iai');
           if (combat.senkuAt === combat.tick) sounds.play('senku');
           if (combat.swingAt === combat.tick) sounds.play('swing');
           if (combat.shotAt === combat.tick) sounds.play('shot');
+          if (combat.guardBreakAt === combat.tick) sounds.play('guardBreak');
+          if (combat.bailoutPillar?.tick === combat.tick) sounds.play('bailout');
           if ((combat.impact?.tick === combat.tick && combat.impact.stop) || combat.blockedAt === combat.tick) sounds.play('hit');
           else if (combat.rangedHitAt === combat.tick) sounds.play('rangedHit');
           if (combat.blasts.some(b => b.tick === combat.tick)) sounds.play('blast');
           status.textContent = combat.bailoutAt !== null ? 'ベイルアウト' :
             combat.tick < combat.hitNoticeUntil ? '被弾' :
+            combat.tick - combat.guardBreakAt < 45 ? 'ガードブレイク！反撃チャンス' :
             combat.senkuCharging ? '居合・旋空 構え' :
             combat.enemies.some(e=>e.species === 'bamster' && e.action.kind === 'windup') ? '砲撃予告' :
             combat.enemies.some(e=>e.species === 'marmod' && e.action.kind === 'windup' && tactics(e).next === 'charge') ? '突進予告' :
+            combat.enemies.some(e=>e.species === 'agent' && e.action.kind === 'windup') ? '隊員AI 攻撃構え' :
             combat.enemies.some(e=>e.action.kind === 'windup') ? '牽制斬り' :
+            combat.tick - combat.enemyShieldAt < 24 ? '相手シールド防御（連射・大技・側面回り込みで崩せ）' :
             combat.tick - combat.armoredAt < 24 ? '正面装甲（側面・硬直・大技が有効）' : '';
           if (combat.outcome) {
             finished = true;
             resultHeading().textContent = combat.outcome === 'victory' ? '勝利' : '敗北';
             button.textContent = '再挑戦';
             if (combat.outcome === 'defeat') { release(); break; }
-            status.textContent = '討伐達成';
+            status.textContent = combat.species === 'agent' ? '相手ベイルアウト・勝利！' : '討伐達成';
           }
           if (combat.impact?.tick === combat.tick && combat.impact.stop) {
-            stopAge = 0;
+            stopAge = 0; stopLimit = combat.impact.stopTicks;
             previous = combat.player.position;
             previousYaw = combat.player.yawRad; previousPitch = combat.player.pitchRad;
             tickFraction = 0;
@@ -174,7 +180,7 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
     const item = state.loadout.main[state.mainSlot];
     const impact = combat.impact;
     const hitLine = impact && combat.tick - impact.tick < swordTiming.feedbackTicks
-      ? `${impact.label} 命中　${impact.damage}` : '';
+      ? (impact.damage > 0 ? `${impact.label} 命中　${impact.damage}` : impact.label) : '';
     let hint = '';
     if (running && !countdown && combat.bailoutAt === null && combat.outcome === null) {
       if (item?.kind === 'blade' && item.blade === 'kogetsu') {
@@ -206,9 +212,12 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
       const name = gearName(state.loadout.main[i] ?? null);
       return i === state.mainSlot ? `▶[${i+1}] ${name}` : `[${i+1}] ${name}`;
     }).join('  ');
-    const summary =
-      rack + cubeText + '\n右クリック シールド ｜ 地上E ステップ / 空中E 屋上跳躍' +
-      '\n強化型モールモッド　'+Math.ceil(combat.enemies[0]?.hp ?? 0)+' / '+marmod.hp+(combat.enemies[0] && combat.enemies[0].hp <= marmod.hp/2 ? '　怒り' : '');
+    const foe = combat.enemies[0];
+    const foeMax = enemies[combat.species].hp;
+    const foeLabel = combat.species === 'agent'
+      ? `模擬隊員AI（アタッカー）　${Math.ceil(foe?.hp ?? 0)} / ${agent.hp}` + (foe ? (combat.tick < agentState(foe).shieldBrokenUntil ? '　ブレイク中' : agentState(foe).shieldActive ? `　シールド ${Math.ceil(agentState(foe).shieldHp)}` : '') : '　ベイルアウト')
+      : `強化型モールモッド　${Math.ceil(foe?.hp ?? 0)} / ${foeMax}` + (foe && foe.hp <= marmod.hp/2 ? '　怒り' : '');
+    const summary = rack + cubeText + '\n右クリック シールド ｜ 地上E ステップ / 空中E 屋上跳躍\n' + foeLabel;
     if (hud.textContent !== summary) hud.textContent = summary;
     const position = {
       x: previous.x + tickFraction * (state.position.x - previous.x),

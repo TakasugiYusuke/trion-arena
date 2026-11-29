@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { footwork } from '../config/melee';
+import { easeOutCubic, feel } from '../config/feel';
 import { tactics } from '../ai/marmod';
+import { agentState } from '../ai/agent';
+import { enemyHitAge } from '../entities/knockback';
 import { shotRules } from '../config/shooting';
 import { marmod, bamster } from '../config/enemies';
 import type { Vec3 } from '../types';
@@ -8,6 +11,17 @@ import { rules } from '../config/combat';
 import { chestRay } from '../triggers/support';
 import { along } from '../core/rays';
 import type { TrainingCombat } from '../triggers/trainingCombat';
+
+function applySquash(obj: THREE.Object3D, hitAge: number) {
+  if (hitAge >= 0 && hitAge < feel.squash.hitDuration) {
+    const t = easeOutCubic(hitAge / feel.squash.hitDuration);
+    const xz = THREE.MathUtils.lerp(feel.squash.hitScaleXZ, 1, t);
+    const y = THREE.MathUtils.lerp(feel.squash.hitScaleY, 1, t);
+    obj.scale.set(xz, y, xz);
+  } else {
+    obj.scale.set(1, 1, 1);
+  }
+}
 
 export function trainingProps(scene: THREE.Scene) {
   const h = marmod.halfSize;
@@ -30,6 +44,35 @@ export function trainingProps(scene: THREE.Scene) {
     scene.add(frame);
     return {frame,shell,core};
   });
+  const agentSuit = new THREE.MeshStandardMaterial({color:0x2a2433,roughness:0.6});
+  const agentTrim = new THREE.MeshStandardMaterial({color:0xe0485a,emissive:0x4a0f18});
+  const agentHead = new THREE.MeshStandardMaterial({color:0xe2dde8});
+  const agentSwordMat = new THREE.MeshBasicMaterial({color:0xffd880});
+  const agentShieldMat = new THREE.MeshBasicMaterial({color:0xff6a45,transparent:true,opacity:0.48,side:THREE.DoubleSide,depthWrite:false});
+  const agentGroup = new THREE.Group();
+  for (const s of [-1,1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11,0.55),agentSuit);
+    leg.position.set(s*0.13,0.39,0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.08,0.42),agentSuit);
+    arm.position.set(s*0.29,1.12,0);
+    const shoulderPad = new THREE.Mesh(new THREE.BoxGeometry(0.17,0.14,0.24),agentTrim);
+    shoulderPad.position.set(s*0.29,1.34,0);
+    agentGroup.add(leg,arm,shoulderPad);
+  }
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.38),agentSuit);
+  torso.position.y = 1.12;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.09,0.16),agentTrim);
+  visor.position.set(0,1.62,0.1);
+  const aHead = new THREE.Mesh(new THREE.SphereGeometry(0.18),agentHead);
+  aHead.position.y = 1.62;
+  const aSword = new THREE.Mesh(new THREE.BoxGeometry(0.06,0.06,1.25),agentSwordMat);
+  aSword.position.set(-0.34,1.15,0.65);
+  const aShield = new THREE.Mesh(new THREE.CircleGeometry(0.95,32),agentShieldMat);
+  aShield.position.set(0,1.2,0.75);
+  agentGroup.add(torso,visor,aHead,aSword,aShield);
+  agentGroup.visible = false;
+  scene.add(agentGroup);
+
   const armor = new THREE.MeshStandardMaterial({color:0x67738e});
   const cannons = [bamster].map(()=>{
     const muzzle = new THREE.MeshStandardMaterial({color:0xffa048});
@@ -90,9 +133,25 @@ export function trainingProps(scene: THREE.Scene) {
         frame.rotation.order = 'YXZ';
         frame.rotation.x = lean*footwork.recoilRad;
         frame.position.y -= Math.abs(lean)*h.y/4;
-        shell.emissive.setHex(enemy.action.kind === 'windup' && charge ? 0xb7250b : enemy.hp <= marmod.hp/2 ? 0x6b0317 : 0);
-        core.emissive.setHex(enemy.action.kind === 'windup' ? 0xff491f : enemy.hp <= marmod.hp/2 ? 0xd10027 : 0x582509);
+        const hitAge = enemyHitAge(enemy, visualTick);
+        applySquash(frame, hitAge);
+        const flash = hitAge >= 0 && hitAge < feel.squash.flashTicks;
+        shell.emissive.setHex(flash ? 0xd8f8ff : enemy.action.kind === 'windup' && charge ? 0xb7250b : enemy.hp <= marmod.hp/2 ? 0x6b0317 : 0);
+        core.emissive.setHex(flash ? 0xffffff : enemy.action.kind === 'windup' ? 0xff491f : enemy.hp <= marmod.hp/2 ? 0xd10027 : 0x582509);
       });
+      const agentEnemy = visibleEnemies.find(e=>e.species === 'agent');
+      agentGroup.visible = !!agentEnemy;
+      if (agentEnemy) {
+        const st = agentState(agentEnemy);
+        agentGroup.position.copy(agentEnemy.position);
+        agentGroup.rotation.y = Math.atan2(agentEnemy.forward.x,agentEnemy.forward.z);
+        aShield.visible = st.shieldActive;
+        const hitAge = enemyHitAge(agentEnemy, visualTick);
+        applySquash(agentGroup, hitAge);
+        const flash = hitAge >= 0 && hitAge < feel.squash.flashTicks;
+        agentSuit.emissive.setHex(flash ? 0x99d8ff : 0);
+        agentTrim.emissive.setHex(flash ? 0xffffff : agentEnemy.action.kind === 'windup' ? 0xff3b2f : combat.tick < st.shieldBrokenUntil ? 0x224466 : 0x4a0f18);
+      }
       const artillery = visibleEnemies.filter(e=>e.species === 'bamster');
       cannons.forEach(({cannon,muzzle},i)=>{
         const enemy = artillery[i];
@@ -172,6 +231,6 @@ export function trainingProps(scene: THREE.Scene) {
         mesh.lookAt(direction.copy(round.position).add(round.direction));
       });
     },
-    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); blastShape.dispose(); blastMeshes.forEach(m=>m.material.dispose()); cubeSurface.dispose(); asteroidGeo.dispose(); asteroidMat.dispose(); houndGeo.dispose(); houndMat.dispose(); meteoraGeo.dispose(); meteoraMat.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,blade,panel]) mesh.material.dispose(); },
+    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); blastShape.dispose(); blastMeshes.forEach(m=>m.material.dispose()); cubeSurface.dispose(); asteroidGeo.dispose(); asteroidMat.dispose(); houndGeo.dispose(); houndMat.dispose(); meteoraGeo.dispose(); meteoraMat.dispose(); agentSuit.dispose(); agentTrim.dispose(); agentHead.dispose(); agentSwordMat.dispose(); agentShieldMat.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,blade,panel]) mesh.material.dispose(); },
   };
 }
