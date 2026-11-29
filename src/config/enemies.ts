@@ -1,0 +1,17 @@
+import type { EnemySpec, EnemyCatalog } from '../types';
+
+export const marmod = {
+  hp:660, halfSize:{x:0.55,y:0.65,z:0.8}, moveMps:6.2, detectM:70, attackM:2.2,
+  damage:32, windupTicks:15, recoveryTicks:36,
+} satisfies EnemySpec;
+export const bamster = {
+  hp:260, halfSize:{x:1.4,y:1.6,z:1.6}, moveMps:1.8, detectM:70, attackM:18,
+  damage:48, windupTicks:48, recoveryTicks:96, shotSpeedMps:15, shotRangeM:32,
+} satisfies EnemyCatalog['bamster'];
+export const enemies = {marmod,bamster} satisfies EnemyCatalog;
+export const bossSpawn = {x:0,y:0,z:-20};
+export const slashRange = 2.6;
+export const cornerClearance = 0.05;
+export const hitNoticeTicks = 18;
+
+export const flank = { minDistance: 5, lateralRatio: 0.45 } as const;

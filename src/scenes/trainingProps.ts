@@ -1,0 +1,159 @@
+import * as THREE from 'three';
+import { footwork } from '../config/melee';
+import { tactics } from '../ai/marmod';
+import { shotRules } from '../config/shooting';
+import { marmod, bamster } from '../config/enemies';
+import type { Vec3 } from '../types';
+import { rules } from '../config/combat';
+import { chestRay } from '../triggers/support';
+import { along } from '../core/rays';
+import type { TrainingCombat } from '../triggers/trainingCombat';
+
+export function trainingProps(scene: THREE.Scene) {
+  const h = marmod.halfSize;
+  const targets = [marmod].map(()=>{
+    const frame = new THREE.Group();
+    const shell = new THREE.MeshStandardMaterial({color:0xb56839,roughness:0.65});
+    const core = new THREE.MeshStandardMaterial({color:0xffcb80,emissive:0x582509});
+    const hull = new THREE.Mesh(new THREE.DodecahedronGeometry(1),shell);
+    hull.scale.set(h.x*0.78,h.y*0.65,h.z*0.85);
+    frame.add(hull);
+    for (const side of [-1,1]) {
+      const prong = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.22,1.08),shell);
+      prong.position.set(side*0.43,-0.22,0.23);
+      prong.rotation.y = side*0.15;
+      frame.add(prong);
+    }
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.36,0.12,0.06),core);
+    eye.position.set(0,0.1,0.64);
+    frame.add(eye);
+    scene.add(frame);
+    return {frame,shell,core};
+  });
+  const armor = new THREE.MeshStandardMaterial({color:0x67738e});
+  const cannons = [bamster].map(()=>{
+    const muzzle = new THREE.MeshStandardMaterial({color:0xffa048});
+    const cannon = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.SphereGeometry(1,12,8),armor);
+    hull.scale.copy(bamster.halfSize);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.44,1.65,10),muzzle);
+    barrel.rotation.x = Math.PI/2; barrel.position.z = 1.35;
+    cannon.add(hull,barrel); scene.add(cannon);
+    return {cannon,muzzle};
+  });
+  const shellShape = new THREE.SphereGeometry(0.22,10,8);
+  const shellSurface = new THREE.MeshBasicMaterial({color:0xff6842});
+  const shellMeshes: THREE.Mesh[] = [];
+  const shield = new THREE.Mesh(new THREE.CircleGeometry(rules.shieldRadius,48),
+    new THREE.MeshBasicMaterial({color:0x5dcfff,transparent:true,opacity:0.45,side:THREE.DoubleSide,depthWrite:false}));
+  const shot = new THREE.Mesh(new THREE.OctahedronGeometry(0.22),new THREE.MeshBasicMaterial({color:0xffeab2}));
+  const senkuShape = new THREE.RingGeometry(0.65,0.94,24,1,-Math.PI/3,2*Math.PI/3);
+  const senkuGlow = new THREE.MeshBasicMaterial({color:0x51f2ff,side:THREE.DoubleSide,
+    transparent:true,opacity:0.88,blending:THREE.AdditiveBlending,depthWrite:false});
+  const shots: THREE.Mesh[] = [];
+  const cube = new THREE.Group();
+  const cubeShape = new THREE.BoxGeometry(0.14,0.14,0.14);
+  const cubeSurface = new THREE.MeshStandardMaterial({color:0x95ffcd,emissive:0x174c3b});
+  for (let i=0;i<16;i++) cube.add(new THREE.Mesh(cubeShape,cubeSurface));
+  scene.add(cube);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07,0.09,1),new THREE.MeshStandardMaterial({color:0xb1ffef}));
+  const panel = new THREE.Mesh(new THREE.RingGeometry(0.25,0.65,6),new THREE.MeshBasicMaterial({color:0x63f2a0,side:THREE.DoubleSide}));
+  panel.rotation.x = -Math.PI/2;
+  scene.add(shield,blade,panel);
+  const direction = new THREE.Vector3();
+  return {
+    update(combat: TrainingCombat, bodyPosition: Vec3, visualTick: number, stopped: boolean) {
+      const visibleEnemies = stopped ? combat.enemies.concat(combat.defeatedAtImpact) : combat.enemies;
+      const melee = visibleEnemies.filter(e=>e.species === 'marmod');
+      targets.forEach(({frame,core,shell},i)=>{
+        const enemy = melee[i];
+        frame.visible = !!enemy;
+        if (!enemy) return;
+        frame.position.copy(enemy.position); frame.position.y += h.y;
+        frame.rotation.y = Math.atan2(enemy.forward.x,enemy.forward.z);
+        const charge = tactics(enemy).next === 'charge';
+        const duration = charge ? footwork.chargeWindup : marmod.windupTicks;
+        let lean = 0;
+        if (enemy.action.kind === 'windup') {
+          const left = enemy.action.endsAt-visualTick;
+          const travel = charge ? footwork.chargeTravel : 1;
+          lean = left > travel ? -(Math.max(0,1-(left-travel)/duration)**2) :
+            1-2*(Math.max(0,left)/travel)**2;
+        } else if (enemy.action.kind === 'recovery') {
+          const length = charge ? footwork.chargeRecovery : marmod.recoveryTicks;
+          lean = Math.min(1,Math.max(0,(enemy.action.endsAt-visualTick)/length))**3;
+        }
+        frame.rotation.order = 'YXZ';
+        frame.rotation.x = lean*footwork.recoilRad;
+        frame.position.y -= Math.abs(lean)*h.y/4;
+        shell.emissive.setHex(enemy.action.kind === 'windup' && charge ? 0xb7250b : enemy.hp <= marmod.hp/2 ? 0x6b0317 : 0);
+        core.emissive.setHex(enemy.action.kind === 'windup' ? 0xff491f : enemy.hp <= marmod.hp/2 ? 0xd10027 : 0x582509);
+      });
+      const artillery = visibleEnemies.filter(e=>e.species === 'bamster');
+      cannons.forEach(({cannon,muzzle},i)=>{
+        const enemy = artillery[i];
+        cannon.visible = !!enemy;
+        if (!enemy) return;
+        cannon.position.copy(enemy.position); cannon.position.y += bamster.halfSize.y;
+        cannon.lookAt(direction.copy(cannon.position).add(enemy.forward));
+        muzzle.emissive.setHex(enemy.action.kind === 'windup' ? 0xff5118 : 0);
+      });
+      while (shellMeshes.length < combat.shells.length) {
+        const mesh = new THREE.Mesh(shellShape,shellSurface);
+        shellMeshes.push(mesh); scene.add(mesh);
+      }
+      shellMeshes.forEach((mesh,i)=>{
+        const shell = combat.shells[i]; mesh.visible = !!shell;
+        if (shell) mesh.position.copy(shell.ray.origin);
+      });
+      const ray = chestRay(combat.player);
+      const player = combat.player, item = player.loadout.main[player.mainSlot];
+      blade.visible = item?.kind === 'blade' && item.blade === 'scorpion' && combat.bailoutAt === null;
+      if (item?.kind === 'blade') {
+        const length = item.blade === 'kogetsu' ? 1.1 : 0.55;
+        blade.scale.z = length;
+        blade.position.copy(along(ray,length/2));
+        blade.position.x += 0.32*Math.cos(player.yawRad);
+        blade.position.z += 0.32*Math.sin(player.yawRad);
+        blade.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),direction.copy(ray.direction));
+      }
+      panel.visible = combat.tick < player.panelMomentumUntil;
+      if (combat.panelOrigin) {
+        panel.position.copy(combat.panelOrigin);
+        panel.position.y += 0.02;
+      }
+      shield.visible = combat.player.triggers.sub.kind === 'shield';
+      shield.position.copy(along(ray,rules.shieldOffset));
+      shield.lookAt(direction.copy(shield.position).add(ray.direction));
+      const action = player.triggers.main;
+      cube.visible = action.kind === 'cube';
+      if (action.kind === 'cube') {
+        cube.position.copy(bodyPosition);
+        cube.position.y += rules.chest;
+        cube.position.addScaledVector(direction.copy(ray.direction),shotRules.cubeOffset);
+        cube.position.x -= shotRules.cubeLeft*Math.cos(player.yawRad);
+        cube.position.z -= shotRules.cubeLeft*Math.sin(player.yawRad);
+        const cols = 2 ** Math.ceil(Math.log2(action.split)/2), rows = Math.ceil(action.split/cols);
+        cube.children.forEach((piece,i)=>{
+          piece.visible = i < action.split;
+          piece.position.set((i%cols-(cols-1)/2)*0.22,(Math.floor(i/cols)-(rows-1)/2)*0.22,0);
+        });
+        cube.rotation.y = -player.yawRad;
+      }
+      while (shots.length < combat.projectiles.active.length) {
+        const mesh = shot.clone(); shots.push(mesh); scene.add(mesh);
+      }
+      shots.forEach((mesh,i)=>{
+        const round = combat.projectiles.active[i];
+        mesh.visible = !!round;
+        if (!round) return;
+        mesh.position.copy(round.position);
+        mesh.geometry = round.senku ? senkuShape : shot.geometry;
+        mesh.material = round.senku ? senkuGlow : shot.material;
+        mesh.lookAt(direction.copy(round.position).add(round.direction));
+      });
+    },
+    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); cubeSurface.dispose(); shot.geometry.dispose(); senkuShape.dispose(); senkuGlow.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,shot,blade,panel]) mesh.material.dispose(); },
+  };
+}
+

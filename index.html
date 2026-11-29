@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trion Arena | 訓練室</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #0d1824; color: #e1f6ff; font: 16px system-ui, sans-serif }
+    canvas { display: block; width: 100vw; height: 100dvh }
+    header { position: fixed; top: 1.5rem; left: 2rem; pointer-events: none }
+    h1 { margin: 0; font-size: 1.4rem }
+    small { color: #91eef3; letter-spacing: .13em }
+    #reticle { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; border: 1px solid white; border-radius: 50%; transform: translate(-50%,-50%); pointer-events: none }
+      #menu, output { position: fixed; top: 55%; left: 50%; transform: translateX(-50%); text-align: center }
+    #menu { padding: 1rem 1.5rem; background: #142534ed; border: 1px solid #466273; border-radius: .6rem }
+    button { background: #91eef3; color: #102434; padding: .6rem 2rem; border: 0; border-radius: .3rem; font: inherit; cursor: pointer }
+    output { top: 37%; text-shadow: 0 1px 3px #000 }
+  #gear { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; margin: 1rem 0 }
+    #hud { margin-top: .8rem; padding: .75rem 1rem; max-width: calc(100vw - 4rem); background: #101b28ee; border: 1px solid #375569; border-left: 3px solid #72dbdb; border-radius: .25rem; font-variant-numeric: tabular-nums; }
+    #hud p { margin: .4rem 0 0; white-space: pre-line; font-size: .85rem; }
+    #trion-meter { display: block; width: 100%; height: .45rem; margin-top: .4rem; accent-color: #72dbdb; }
+    #trion-meter[data-low="true"] { accent-color: #ff916f; }
+    #reticle { box-shadow: 0 0 0 1px #0d1824, 0 0 5px #0d1824; }
+    output:not(:empty) { background: #101b28ee; padding: .35rem .8rem; border-radius: .25rem; }
+    #menu { top: 50%; transform: translate(-50%,-50%); width: min(46rem,94vw); max-height: 90dvh; overflow: auto }
+    #shooter-guide { position: fixed; bottom: 8%; left: 50%; transform: translateX(-50%); padding: .7rem 1rem; white-space: pre-line; text-align: center; background: #102433eb; border-radius: .4rem; pointer-events: none; line-height: 1.6 }
+    #shooter-guide:empty { display: none }
+    body.impact-frame { filter: grayscale(1) contrast(2.8) brightness(1.35); }
+  </style>
+</head>
+<body>
+  <canvas aria-label="訓練室の肩越しビュー"></canvas>
+  <header><small>TRION ARENA</small><h1>訓練室</h1><div id="hud"><strong id="trion-text"></strong><progress id="trion-meter" aria-label="トリオン残量"></progress><p id="combat-summary"></p></div></header>
+  <div id="reticle"></div><div id="shooter-guide"></div>
+    <section id="menu">
+    <h2 id="result"></h2>
+    <p>WASD 移動 · マウス 視点 · Space ジャンプ<br>左 Shift ダッシュ · マウス中ボタン 敵を追尾／解除 · Esc 一時停止</p>
+    <p>左クリックで斬撃。弧月はQで旋空、スコーピオンは長押しで延長変形。<br>右クリック長押しでシールド、Eでグラスホッパー。<br>シューターは左クリックで生成、もう一度押して発射。ホイールで分割、左Alt＋ホイールで威力・速度を調整。銃は長押しで連射。</p>
+    <p>メイン装備と弾種は開始前に選びます。ハウンドは照準に近い敵を追尾し、メテオラは着弾点の周囲にダメージを与えます。</p>
+    <p><label>マウス感度 <input id="mouse-sensitivity" type="range" min="10" max="200" step="5" value="100"></label> <span id="sensitivity-value">100%</span></p>
+    <div id="gear"><strong>討伐対象　強化型モールモッド</strong></div>
+    <button type="button">訓練開始</button>
+    <button id="change-gear" type="button" hidden>訓練を終了して装備変更</button>
+  </section>
+  <output aria-live="polite"></output>
+  <script type="module" src="/src/scenes/trainingRoom.ts"></script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+import { swordTiming, footwork } from '../config/melee';
+import { tactics } from '../ai/marmod';
+import { catalog, rules } from '../config/combat';
+import { obstacleDistance } from '../core/collision';
+import { along, toward, boxDistance } from '../core/rays';
+import { step, look } from '../entities/motion';
+import { trainee } from '../entities/trainee';
+import { blade, type Strike } from './blade';
+import { chestRay, support, launchPanel, releaseShield, receiveHit } from './support';
+import { TICK_HZ, type InputFrame, type Loadout, type Vec3, type Ray, type GameEventMap, type EnemyKind, type EnemyState, type CameraController } from '../types';
+
+import { Projectiles } from '../entities/projectiles';
+import { ranged, adjustCube, type Volley } from './ranged';
+import { shotRules } from '../config/shooting';
+import { bossSpawn, enemies, bamster, marmod, slashRange, hitNoticeTicks } from '../config/enemies';
+import { advanceEnemy, bounds } from '../ai/enemy';
+
+export class TrainingCombat {
+  player;
+  tick = 0;
+  senkuAt = -Infinity;
+  swingAt = -Infinity;
+  impact: {tick: number; heavy: boolean; point: Vec3; damage: number} | null = null;
+  defeatedAtImpact: EnemyState[] = [];
+  private pendingBlade: 'kogetsu' | 'senku' = 'kogetsu';
+  private panelReadyAt = 0;
+  private cutAt: number | null = null;
+  panelOrigin: Vec3 | null = null;
+  enemies: EnemyState[];
+  blockedAt = -Infinity;
+  shells: {ray: Ray; remaining: number}[] = [];
+
+  outcome: 'victory' | 'defeat' | null = null;
+  hitNoticeUntil = 0;
+  readonly projectiles = new Projectiles();
+  bailoutAt: number | null = null;
+  constructor(loadout?: Loadout, species: EnemyKind = 'marmod',
+    private readonly onDefeat?: (event: GameEventMap['enemyDefeated']) => void) {
+    this.player = trainee(loadout);
+    this.enemies = [{id:2,species,hp:enemies[species].hp,position:bossSpawn,
+      forward:{x:0,y:0,z:1},action:{kind:'search'}}];
+  }
+  cancel() {
+    this.player.triggers.main = {kind:'idle'};
+    releaseShield(this.player,this.tick);
+  }
+  update(input: InputFrame, camera: CameraController) {
+    if (this.outcome) return;
+    this.tick++;
+    this.defeatedAtImpact = [];
+    if (this.bailoutAt !== null) {
+      if (this.tick-this.bailoutAt >= rules.bailout) this.outcome = 'defeat';
+      return;
+    }
+    const p = this.player, tick = this.tick;
+    Object.assign(p,look(p,input));
+    const strikes: Strike[] = [];
+    const volleys: Volley[] = [];
+    for (const edge of input.edges) {
+      if (edge.action === 'selectSub' && p.loadout.sub[edge.slot] && p.subSlot !== edge.slot) {
+        releaseShield(p,tick); p.subSlot = edge.slot;
+      }
+    }
+    for (const edge of input.edges) {
+      if (!p.trion) break;
+      if (edge.action === 'press' && edge.hand === 'sub') support(p,tick);
+      if (edge.action === 'grasshopper' && tick >= this.panelReadyAt && launchPanel(p,tick,input)) {
+        this.panelReadyAt = tick+catalog.grasshopper.cooldownTicks;
+      }
+      if (edge.action === 'release' && edge.hand === 'sub') releaseShield(p,tick);
+    }
+    for (const edge of input.edges) {
+      if (!p.trion) break;
+      if (edge.action === 'senku' && blade(p,tick,'senku')) {
+        this.swingAt = tick;
+        this.pendingBlade = 'senku';
+        this.cutAt = tick+swordTiming.contact;
+      }
+      if (edge.action === 'wheel') adjustCube(p,edge);
+      if ((edge.action === 'press' || edge.action === 'release') && edge.hand === 'main') {
+        if (p.loadout.main[p.mainSlot]?.kind === 'blade') {
+          const attack = blade(p,tick,edge.action);
+          if (attack === 'kogetsu') {
+            this.swingAt = tick;
+            this.pendingBlade = 'kogetsu';
+            this.cutAt = tick+swordTiming.contact;
+          } else if (attack) strikes.push(attack);
+        } else {
+          const volley = ranged(p,tick,edge.action);
+          if (volley) volleys.push(volley);
+        }
+      }
+    }
+    const special = p.trion > 0 && blade(p,tick,'hold');
+    const burst = p.trion > 0 && ranged(p,tick,'hold');
+    if (burst) volleys.push(burst);
+    if (this.cutAt === tick) { strikes.push(this.pendingBlade); this.cutAt = null; }
+    if (special) strikes.push(special);
+    if (p.triggers.sub.kind === 'shield') {
+      // Round only the floating-point noise from the fixed 0.1-unit upkeep.
+      p.trion = Math.max(0,Number((p.trion-catalog.shield.upkeepPerSecond/TICK_HZ).toFixed(10)));
+    }
+    if (!p.trion) { this.bailoutAt = tick; this.cancel(); this.projectiles.active = []; this.shells = []; return; }
+    if (p.panelMomentumUntil === tick + rules.momentum) this.panelOrigin = p.position;
+    const chest = chestRay(p).origin;
+    const slashes: {ray:Ray; damage:number}[] = [];
+    const melee = this.enemies.filter(enemy=>enemy.species === 'marmod');
+    for (const enemy of this.enemies) {
+      const index = melee.indexOf(enemy);
+      const side = index <= 0 ? 0 : index === 1 ? 1 : -1;
+      const attack = advanceEnemy(enemy,chest,tick,side);
+      if (!attack) continue;
+      if (enemy.species === 'bamster') this.shells.push({ray:attack,remaining:bamster.shotRangeM});
+      else slashes.push({ray:attack,damage:tactics(enemy).next === 'charge' ? footwork.chargeDamage : marmod.damage});
+    }
+    Object.assign(p,step(p,{...input,lookDeltaX:0,lookDeltaY:0},tick < p.panelMomentumUntil,
+      p.triggers.main.kind === 'firing' && p.triggers.main.gun === 'rifle' ? shotRules.rifleMove : 1));
+    const aim = camera.sample(p.position,p.yawRad,p.pitchRad,obstacleDistance).aim;
+    const targets = this.enemies.map(e=>({id:e.id,box:bounds(e)}));
+    const aimDistances = targets.map(t=>boxDistance(aim,t.box));
+    const target = along(aim,Math.min(obstacleDistance(aim,rules.aimRange),...aimDistances));
+    const origin = chestRay(p).origin;
+    const ray = { origin,direction:toward(origin,target) };
+    for (const strike of strikes) {
+      const spec = catalog.blades[strike];
+      if (strike === 'senku') {
+        this.senkuAt = tick;
+        this.swingAt = tick-swordTiming.contact;
+        this.projectiles.fire(p.id,ray,aim,'asteroid',{...spec,speedMps:catalog.senkuSpeedMps},1,targets,true);
+      }
+      else {
+        const wall = obstacleDistance(ray,spec.rangeM+1);
+        const nearest = this.enemies.map(enemy=>({enemy,at:boxDistance(ray,bounds(enemy))}))
+          .sort((a,b)=>a.at-b.at || a.enemy.id-b.enemy.id)[0];
+        if (nearest && nearest.at <= spec.rangeM && nearest.at < wall) {
+          nearest.enemy.hp = Math.max(0,nearest.enemy.hp-spec.damage);
+          if (strike === 'kogetsu') this.impact = {tick,heavy:false,point:along(ray,nearest.at),damage:spec.damage};
+        }
+      }
+    }
+    for (const volley of volleys) this.projectiles.fire(p.id,ray,aim,volley.ammo,volley.spec,volley.count,targets);
+    this.projectiles.advance(targets,(id,damage,senku,point)=>{
+      const enemy = this.enemies.find(e=>e.id===id);
+      if (enemy) {
+        enemy.hp = Math.max(0,enemy.hp-damage);
+        if (senku) this.impact = {tick,heavy:true,point,damage};
+      }
+    });
+    this.enemies = this.enemies.filter(enemy=>{
+      if (enemy.hp > 0) return true;
+      if (this.impact?.tick === tick) this.defeatedAtImpact.push(enemy);
+      this.onDefeat?.({enemy:enemy.id});
+      return false;
+    });
+    for (const {ray:slash,damage} of slashes) {
+      const before = p.trion;
+      if (receiveHit(p,slash,obstacleDistance(slash,slashRange),damage,true)) this.blockedAt = tick;
+      if (p.trion < before) this.hitNoticeUntil = tick+hitNoticeTicks;
+      if (!p.trion) { this.bailoutAt = tick; break; }
+    }
+    this.shells = this.shells.filter(shell=>{
+      if (!p.trion) return false;
+      const travel = Math.min(shell.remaining,bamster.shotSpeedMps/TICK_HZ);
+      const wall = obstacleDistance(shell.ray,travel+1);
+      const before = p.trion;
+      receiveHit(p,shell.ray,Math.min(travel,wall-1e-9),bamster.damage,false);
+      if (p.trion < before) {
+        this.hitNoticeUntil = tick+hitNoticeTicks;
+        if (!p.trion) this.bailoutAt = tick;
+        return false;
+      }
+      if (wall <= travel) return false;
+      shell.ray = {...shell.ray,origin:along(shell.ray,travel)};
+      shell.remaining -= travel;
+      return shell.remaining > 0;
+    });
+    if (this.bailoutAt === null && !this.enemies.length) {
+      this.outcome = 'victory';
+    }
+    if (this.bailoutAt !== null || this.outcome) { this.cutAt = null; this.cancel(); this.projectiles.active = []; this.shells = []; }
+  }
+}
