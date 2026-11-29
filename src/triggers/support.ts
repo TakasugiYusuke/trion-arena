@@ -17,10 +17,11 @@ export function support(p: PlayerState, tick: number) {
 }
 export function launchPanel(p: PlayerState, tick: number, input: InputFrame) {
   if (!p.loadout.sub.some(slot=>slot?.kind === 'grasshopper') || !spend(p,catalog.grasshopper.cost)) return false;
+  const mode = p.grounded ? catalog.grasshopper : catalog.grasshopperAir;
   const x = input.moveX, f = input.moveForward || (x === 0 ? 1 : 0);
-  const speed = catalog.grasshopper.horizontalMps / Math.hypot(x,f);
+  const speed = mode.horizontalMps / Math.hypot(x,f);
   const c = Math.cos(p.yawRad), s = Math.sin(p.yawRad);
-  p.velocity = { x: speed*(x*c+f*s), z: speed*(x*s-f*c), y:catalog.grasshopper.verticalMps };
+  p.velocity = { x: speed*(x*c+f*s), z: speed*(x*s-f*c), y: mode.verticalMps };
   p.grounded = false;
   p.panelMomentumUntil = tick + rules.momentum;
   return true;

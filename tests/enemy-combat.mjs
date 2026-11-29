@@ -9,8 +9,8 @@ try {
   const idle = {edges:[], lookDeltaX:0, lookDeltaY:0, moveForward:0, moveX:0, dash:false};
   for (const [species,windup,recovery] of [['marmod',15,36],['bamster',48,96]]) {
     const enemy = new TrainingCombat(undefined,species).enemies[0];
-    enemy.position = {x:6,y:0,z:-8};
-    const chest = {x:6,y:1.25,z:8};
+    enemy.position = {x:7.5,y:0,z:-10};
+    const chest = {x:7.5,y:1.25,z:10};
     let warning, attack;
     for (let tick=1; tick<=1800; tick++) {
       const ray = advanceEnemy(enemy,chest,tick);
@@ -35,21 +35,21 @@ try {
 
   for (const dodge of [false,true]) {
     const combat = new TrainingCombat(undefined,'bamster');
-    combat.enemies[0].position = {x:0,y:0,z:0};
+    combat.enemies[0].position = {x:0,y:0,z:2};
     for (let tick=1; tick<=120; tick++)
       combat.update({...idle,moveX:dodge && tick>=5 ? 1 : 0},shoulder);
     assert.equal(combat.player.trion,dodge ? 1000 : 952);
   }
   const covered = new TrainingCombat(undefined,'bamster');
-  covered.player.position = {x:6,y:0,z:5};
-  covered.shells.push({ray:{origin:{x:6,y:1,z:-5},direction:{x:0,y:0,z:1}},remaining:32});
+  covered.player.position = {x:7.5,y:0,z:6};
+  covered.shells.push({ray:{origin:{x:7.5,y:1,z:-8},direction:{x:0,y:0,z:1}},remaining:32});
   for (let tick=1; tick<=50; tick++) covered.update(idle,shoulder);
   assert.equal(covered.player.trion,1000);
   assert.equal(covered.shells.length,0);
 
   const kills = [];
   const duel = new TrainingCombat(undefined,'bamster',event=>kills.push(event.enemy));
-  duel.enemies[0].position = {x:0,y:0,z:10};
+  duel.enemies[0].position = {x:0,y:0,z:12};
   duel.enemies[0].hp = 1;
   duel.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
   for (let tick=2;tick<7;tick++) duel.update(idle,shoulder);
@@ -58,7 +58,7 @@ try {
   assert.equal(duel.impact?.tick,7);
   assert.equal(duel.impact?.heavy,false);
   assert.equal(duel.impact?.damage,55);
-  assert.ok(duel.impact.point.z < 12);
+  assert.ok(duel.impact.point.z < 14);
   assert.equal(duel.outcome,'victory');
   assert.deepEqual(kills,[2]);
 
@@ -66,7 +66,7 @@ try {
   const challenge = new TrainingCombat();
   const attacker = challenge.enemies[0];
   challenge.enemies = [attacker];
-  attacker.position = {x:0,y:0,z:10};
+  attacker.position = {x:0,y:0,z:12};
   let chargeWarning, chargeContact, startPosition, recoveryPosition, beforeCharge;
   for (let tick=1;tick<300;tick++) {
     const hop = chargeWarning !== undefined && chargeContact === undefined && tick-chargeWarning===38;
@@ -89,7 +89,7 @@ try {
   }
   assert.ok(chargeContact);
 
-  // Grasshopper launches fast and low horizontally.
+  // Grasshopper: ground = low fast step, air = high rooftop launch.
   const hopTest = new TrainingCombat();
   const z0 = hopTest.player.position.z;
   let maxY = 0;
@@ -98,12 +98,43 @@ try {
     hopTest.update(idle,shoulder);
     maxY = Math.max(maxY, hopTest.player.position.y);
   }
-  assert.ok(z0 - hopTest.player.position.z > 6, 'Grasshopper should cover >6m horizontally');
-  assert.ok(maxY < 1.2, 'Grasshopper should stay low');
+  assert.ok(z0 - hopTest.player.position.z > 6, 'Ground Grasshopper should cover >6m horizontally');
+  assert.ok(maxY < 1.2, 'Ground Grasshopper should stay low');
 
-  // Front armor reduces frontal Kogetsu hit, but recovery exposes full damage.
+  const roofTest = new TrainingCombat();
+  roofTest.update({...idle,edges:[{action:'jump'}]},shoulder);
+  roofTest.update({...idle,moveForward:1,edges:[{action:'grasshopper'}]},shoulder);
+  let roofMaxY = 0;
+  for (let t=3;t<=50;t++) {
+    roofTest.update(idle,shoulder);
+    roofMaxY = Math.max(roofMaxY, roofTest.player.position.y);
+  }
+  assert.ok(roofMaxY > 4, 'Air Grasshopper should clear rooftops (>4m)');
+
+  // Iai Senku: charges for 16 ticks, lunges, emits extended arc + sparks, pierces front armor.
+  const iaiTest = new TrainingCombat();
+  iaiTest.enemies[0].position = {x:0,y:0,z:6};
+  iaiTest.enemies[0].forward = {x:0,y:0,z:1};
+  iaiTest.update({...idle,edges:[{action:'senku'}]},shoulder);
+  assert.equal(iaiTest.senkuCharging, true);
+  assert.ok(iaiTest.sparks.length > 0, 'Iai stance should emit sparks');
+  for (let t=2;t<=17;t++) iaiTest.update(idle,shoulder);
+  assert.equal(iaiTest.senkuCharging, false);
+  assert.ok(iaiTest.senkuArc !== null, 'Senku release should emit extended blade arc');
+  assert.equal(iaiTest.impact?.heavy, true);
+  assert.equal(iaiTest.impact?.damage, 85, 'Iai Senku should pierce front armor for full 85 damage');
+
+  // 3-slot main trigger switching via selectMain.
+  const switchTest = new TrainingCombat();
+  assert.equal(switchTest.player.mainSlot, 0);
+  switchTest.update({...idle,edges:[{action:'selectMain',slot:1}]},shoulder);
+  assert.equal(switchTest.player.mainSlot, 1);
+  switchTest.update({...idle,edges:[{action:'selectMain',slot:2}]},shoulder);
+  assert.equal(switchTest.player.mainSlot, 2);
+
+  // Front armor reduces frontal Kogetsu hit.
   const armorTest = new TrainingCombat();
-  armorTest.enemies[0].position = {x:0,y:0,z:10};
+  armorTest.enemies[0].position = {x:0,y:0,z:12};
   armorTest.enemies[0].forward = {x:0,y:0,z:1};
   armorTest.enemies[0].action = {kind:'approach'};
   armorTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
@@ -113,7 +144,7 @@ try {
 
   // Meteora triggers a visible blast event.
   const meteoraTest = new TrainingCombat({main:[{kind:'shooter',ammo:'meteora'},null,null,null],sub:[{kind:'shield'},{kind:'grasshopper'},null,null]});
-  meteoraTest.enemies[0].position = {x:0,y:0,z:6};
+  meteoraTest.enemies[0].position = {x:0,y:0,z:8};
   meteoraTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
   meteoraTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
   let sawBlast = false;

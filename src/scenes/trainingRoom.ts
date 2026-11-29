@@ -1,4 +1,5 @@
 import { kogetsu } from './kogetsu';
+import { sparkEffects } from './sparks';
 import { swordTiming } from '../config/melee';
 import { trainingProps } from './trainingProps';
 import { trainingSession } from './trainingSession';
@@ -6,57 +7,55 @@ import * as THREE from 'three';
 import { room } from '../config/room';
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0d1824);
+scene.background = new THREE.Color(0x9ec5e6);
+scene.fog = new THREE.Fog(0xaecce6, 30, 82);
 const canvas = document.querySelector('canvas')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 120);
+const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 140);
 const span = room.halfWidth * 2;
-const surface = new THREE.MeshStandardMaterial({ color: 0x243444, side: THREE.DoubleSide });
-const grid = new THREE.LineBasicMaterial({ color: 0x354757 });
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x515c68, roughness: 0.9 });
+const gridMat = new THREE.LineBasicMaterial({ color: 0x6c7a88 });
+const boundaryMat = new THREE.MeshBasicMaterial({ color: 0x4fd5f0, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
+const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0x9eb2c4, roughness: 0.6 });
+const windowMat = new THREE.MeshBasicMaterial({ color: 0x8be4ff });
 
-function panel(width: number, height: number, showGrid = true) {
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), surface);
-  scene.add(mesh);
-  if (!showGrid) return mesh;
-  const points: THREE.Vector3[] = [];
-  for (let x = -width / 2; x <= width / 2; x += room.gridSpacing) {
-    points.push(new THREE.Vector3(x, -height / 2, 0.003), new THREE.Vector3(x, height / 2, 0.003));
-  }
-  for (let y = -height / 2; y <= height / 2; y += room.gridSpacing) {
-    points.push(new THREE.Vector3(-width / 2, y, 0.003), new THREE.Vector3(width / 2, y, 0.003));
-  }
-  mesh.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), grid));
-  return mesh;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(span, span), groundMat);
+ground.rotation.x = -Math.PI / 2;
+const gridPoints: THREE.Vector3[] = [];
+for (let i = -room.halfWidth; i <= room.halfWidth; i += room.gridSpacing) {
+  gridPoints.push(new THREE.Vector3(i, 0.01, -room.halfWidth), new THREE.Vector3(i, 0.01, room.halfWidth));
+  gridPoints.push(new THREE.Vector3(-room.halfWidth, 0.01, i), new THREE.Vector3(room.halfWidth, 0.01, i));
 }
+scene.add(ground, new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gridPoints), gridMat));
 
-panel(span, span).rotation.x = -Math.PI / 2;
-const ceiling = panel(span, span, false);
-ceiling.rotation.x = Math.PI / 2;
-ceiling.position.y = room.height;
 for (let side = 0; side < 4; side++) {
-  const wall = panel(span, room.height);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(span, 6), boundaryMat);
   wall.rotation.y = side * Math.PI / 2;
-  wall.position.set(-Math.sin(wall.rotation.y) * room.halfWidth, room.height / 2,
-    -Math.cos(wall.rotation.y) * room.halfWidth);
+  wall.position.set(-Math.sin(wall.rotation.y) * room.halfWidth, 3, -Math.cos(wall.rotation.y) * room.halfWidth);
+  scene.add(wall);
 }
 
-const half = room.coverHalfSize;
-const coverShape = new THREE.BoxGeometry(2 * half.x, 2 * half.y, 2 * half.z);
-const coverSurface = new THREE.MeshStandardMaterial({ color: 0x238899, transparent: true, opacity: 0.38, depthWrite: false });
-const outline = new THREE.EdgesGeometry(coverShape);
-const rim = new THREE.LineBasicMaterial({ color: 0x82fbef });
-for (const position of room.covers) {
-  const box = new THREE.Mesh(coverShape, coverSurface);
-  box.add(new THREE.LineSegments(outline, rim));
-  box.position.copy(position);
+const buildingMats: THREE.Material[] = [];
+for (const { center, halfSize, color } of room.buildings) {
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.78 });
+  buildingMats.push(mat);
+  const w = halfSize.x * 2, h = halfSize.y * 2, d = halfSize.z * 2;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  box.position.set(center.x, center.y, center.z);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.18, d + 0.12), roofTrimMat);
+  roof.position.y = halfSize.y - 0.05;
+  box.add(roof);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.14, d + 0.04), windowMat);
+  band.position.y = halfSize.y * 0.35;
+  box.add(band);
   scene.add(box);
 }
 
 const body = new THREE.Group();
-const suit = new THREE.MeshStandardMaterial({ color: 0x647c99 });
-const plating = new THREE.MeshStandardMaterial({color:0x293e54,metalness:0.35,roughness:0.52});
-const signal = new THREE.MeshBasicMaterial({color:0x72dbdb});
-const head = new THREE.MeshStandardMaterial({ color: 0xc1d1de });
+const suit = new THREE.MeshStandardMaterial({ color: 0x2f435a });
+const plating = new THREE.MeshStandardMaterial({color:0x1b2b3d,metalness:0.35,roughness:0.52});
+const signal = new THREE.MeshBasicMaterial({color:0x5ce8ff});
+const head = new THREE.MeshStandardMaterial({ color: 0xd8e2ec });
 function limb(x: number, y: number, radius: number, length: number) {
   const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length), suit);
   mesh.position.set(x, y, 0);
@@ -87,10 +86,10 @@ for (const side of [-1,1]) {
   plate([0.15,0.25,0.13],[side*0.13,0.34,0.075],plating);
 }
 body.position.copy(room.spawn);
-scene.add(body, new THREE.HemisphereLight(0xe0ffff, 0x5d7487, 2));
-const light = new THREE.DirectionalLight(0xc0efff, 2);
-light.position.set(8, 10, 6);
-scene.add(light);
+scene.add(body, new THREE.HemisphereLight(0xf2f8ff, 0x556473, 1.7));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.2);
+sun.position.set(18, 28, 14);
+scene.add(sun);
 camera.position.copy(room.spawn).add(room.shoulder);
 function resize() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -109,16 +108,19 @@ contact.renderOrder = 10;
 contact.visible = false;
 scene.add(contact);
 const lockMarker = new THREE.Mesh(new THREE.RingGeometry(0.16,0.22,4),
-  new THREE.MeshBasicMaterial({color:0x7dfaff,depthWrite:false}));
+  new THREE.MeshBasicMaterial({color:0x00d9ff,depthWrite:false}));
 lockMarker.visible = false;
 scene.add(lockMarker);
 const props = trainingProps(scene);
+const sparks = sparkEffects(scene);
 const stop = trainingSession(canvas, (position, yaw, pose, combat, visualTick, stopAge, focused) => {
   const item = combat.player.loadout.main[combat.player.mainSlot];
   const equipped = item?.kind === 'blade' && item.blade === 'kogetsu' && combat.bailoutAt === null;
   restingArm.visible = !equipped;
-  sword.update(equipped,visualTick-combat.swingAt,Math.asin(pose.aim.direction.y));
+  const bladeAge = combat.senkuCharging ? 2 : visualTick - combat.swingAt;
+  sword.update(equipped,bladeAge,Math.asin(pose.aim.direction.y));
   props.update(combat,position,visualTick,stopAge !== null);
+  sparks.update(combat,visualTick);
   body.position.copy(position);
   body.rotation.y = -yaw;
   camera.position.copy(pose.eye);
@@ -149,11 +151,11 @@ const stop = trainingSession(canvas, (position, yaw, pose, combat, visualTick, s
 });
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
-  stop(); props.dispose(); sword.dispose(); contact.material.dispose(); lockMarker.material.dispose(); document.body.classList.remove('impact-frame');
+  stop(); props.dispose(); sparks.dispose(); sword.dispose(); contact.material.dispose(); lockMarker.material.dispose(); document.body.classList.remove('impact-frame');
   window.removeEventListener('resize', resize);
   scene.traverse(object => {
     if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) object.geometry.dispose();
   });
-  for (const material of [surface, grid, coverSurface, rim, suit, head, plating, signal]) material.dispose();
+  for (const material of [groundMat, gridMat, boundaryMat, roofTrimMat, windowMat, ...buildingMats, suit, head, plating, signal]) material.dispose();
   renderer.dispose();
 });

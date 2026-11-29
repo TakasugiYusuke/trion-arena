@@ -1,7 +1,9 @@
 export const swordTiming = {
   windup: 4, sweep: 3, contact: 6, recovery: 12, trailFade: 5,
-  stop: 4, impact: 2, shakeM: 0.028, feedbackTicks: 36, contactColor: 0xffcf68, contactSize: 0.35,
-  samples: 14, trailColor: 0x36edff, trailOpacity: 0.78,
+  stop: 4, impact: 2, shakeM: 0.032, feedbackTicks: 36, contactColor: 0xffcf68, contactSize: 0.35,
+  samples: 14, trailColor: 0x36edff, trailOpacity: 0.85,
+  senkuWindup: 16, senkuLungeTicks: 6, senkuLungeMps: 14, senkuSlowFactor: 0.35,
+  senkuWidthM: 1.15, senkuArcTicks: 14, sparkTicks: 22,
   // Local yaw and elevation, radians. The blade points down local -Z.
   rest: [-0.52, 0.48], raised: [-1.68, 1.06], contactPose: [0.18, 0.03], finish: [1.36, -0.38],
 } as const;

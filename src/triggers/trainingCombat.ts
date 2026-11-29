@@ -16,17 +16,24 @@ import { bossSpawn, enemies, bamster, marmod, slashRange, hitNoticeTicks, frontA
 import { advanceEnemy, bounds } from '../ai/enemy';
 
 export interface BlastEvent { point: Vec3; radiusM: number; tick: number }
+export interface SparkBurst { id: number; point: Vec3; tick: number; count: number; color: number }
+export interface SenkuArc { origin: Vec3; direction: Vec3; length: number; tick: number }
 
 export class TrainingCombat {
   player;
   tick = 0;
+  senkuChargeAt = -Infinity;
   senkuAt = -Infinity;
   swingAt = -Infinity;
   armoredAt = -Infinity;
   impact: {tick: number; heavy: boolean; point: Vec3; damage: number} | null = null;
   defeatedAtImpact: EnemyState[] = [];
   blasts: BlastEvent[] = [];
-  private pendingBlade: 'kogetsu' | 'senku' = 'kogetsu';
+  sparks: SparkBurst[] = [];
+  senkuArc: SenkuArc | null = null;
+  private nextSparkId = 1;
+  private senkuReleaseAt: number | null = null;
+  private pendingBlade: 'kogetsu' = 'kogetsu';
   private panelReadyAt = 0;
   private cutAt: number | null = null;
   panelOrigin: Vec3 | null = null;
@@ -43,6 +50,10 @@ export class TrainingCombat {
     this.player = trainee(loadout);
     this.enemies = [{id:2,species,hp:enemies[species].hp,position:bossSpawn,
       forward:{x:0,y:0,z:1},action:{kind:'search'}}];
+  }
+  get senkuCharging() { return this.senkuReleaseAt !== null; }
+  private emitSparks(point: Vec3, count: number, color: number) {
+    this.sparks.push({ id: this.nextSparkId++, point, tick: this.tick, count, color });
   }
   private applyDamage(enemy: EnemyState, baseDamage: number, incomingDir: Vec3, piercing: boolean) {
     let damage = baseDamage;
@@ -61,6 +72,8 @@ export class TrainingCombat {
   }
   cancel() {
     this.player.triggers.main = {kind:'idle'};
+    this.senkuReleaseAt = null;
+    this.cutAt = null;
     releaseShield(this.player,this.tick);
   }
   update(input: InputFrame, camera: CameraController) {
@@ -68,6 +81,8 @@ export class TrainingCombat {
     this.tick++;
     this.defeatedAtImpact = [];
     this.blasts = this.blasts.filter(b => this.tick - b.tick < shotRules.blastTicks);
+    this.sparks = this.sparks.filter(s => this.tick - s.tick < swordTiming.sparkTicks);
+    if (this.senkuArc && this.tick - this.senkuArc.tick >= swordTiming.senkuArcTicks) this.senkuArc = null;
     if (this.bailoutAt !== null) {
       if (this.tick-this.bailoutAt >= rules.bailout) this.outcome = 'defeat';
       return;
@@ -77,6 +92,12 @@ export class TrainingCombat {
     const strikes: Strike[] = [];
     const volleys: Volley[] = [];
     for (const edge of input.edges) {
+      if (edge.action === 'selectMain' && p.loadout.main[edge.slot] && p.mainSlot !== edge.slot) {
+        p.triggers.main = {kind:'idle'};
+        this.cutAt = null;
+        this.senkuReleaseAt = null;
+        p.mainSlot = edge.slot;
+      }
       if (edge.action === 'selectSub' && p.loadout.sub[edge.slot] && p.subSlot !== edge.slot) {
         releaseShield(p,tick); p.subSlot = edge.slot;
       }
@@ -91,13 +112,14 @@ export class TrainingCombat {
     }
     for (const edge of input.edges) {
       if (!p.trion) break;
-      if (edge.action === 'senku' && blade(p,tick,'senku')) {
-        this.swingAt = tick;
-        this.pendingBlade = 'senku';
-        this.cutAt = tick+swordTiming.contact;
+      if (edge.action === 'senku' && this.senkuReleaseAt === null && blade(p,tick,'senku')) {
+        this.senkuChargeAt = tick;
+        this.senkuReleaseAt = tick + swordTiming.senkuWindup;
+        this.emitSparks(along(chestRay(p), 0.7), 16, 0xffe27a);
       }
       if (edge.action === 'wheel') adjustCube(p,edge);
       if ((edge.action === 'press' || edge.action === 'release') && edge.hand === 'main') {
+        if (this.senkuReleaseAt !== null) continue;
         if (p.loadout.main[p.mainSlot]?.kind === 'blade') {
           const attack = blade(p,tick,edge.action);
           if (attack === 'kogetsu') {
@@ -111,11 +133,25 @@ export class TrainingCombat {
         }
       }
     }
-    const special = p.trion > 0 && blade(p,tick,'hold');
+    if (this.senkuReleaseAt !== null && this.senkuReleaseAt > tick && (tick - this.senkuChargeAt) % 4 === 0) {
+      this.emitSparks(along(chestRay(p), 0.7), 6, 0x6bf7ff);
+    }
+    const special = p.trion > 0 && this.senkuReleaseAt === null && blade(p,tick,'hold');
     const burst = p.trion > 0 && ranged(p,tick,'hold');
     if (burst) volleys.push(burst);
     if (this.cutAt === tick) { strikes.push(this.pendingBlade); this.cutAt = null; }
     if (special) strikes.push(special);
+    let releaseSenku = false;
+    if (this.senkuReleaseAt === tick) {
+      this.senkuReleaseAt = null;
+      releaseSenku = true;
+      p.velocity = {
+        x: Math.sin(p.yawRad) * swordTiming.senkuLungeMps,
+        y: p.velocity.y,
+        z: -Math.cos(p.yawRad) * swordTiming.senkuLungeMps,
+      };
+      p.panelMomentumUntil = Math.max(p.panelMomentumUntil, tick + swordTiming.senkuLungeTicks);
+    }
     if (p.triggers.sub.kind === 'shield') {
       // Round only the floating-point noise from the fixed 0.1-unit upkeep.
       p.trion = Math.max(0,Number((p.trion-catalog.shield.upkeepPerSecond/TICK_HZ).toFixed(10)));
@@ -136,29 +172,48 @@ export class TrainingCombat {
         slashes.push({ray:attack,damage:isCharge ? footwork.chargeDamage : marmod.damage,width:isCharge ? footwork.chargeWidthM : 0});
       }
     }
-    Object.assign(p,step(p,{...input,lookDeltaX:0,lookDeltaY:0},tick < p.panelMomentumUntil,
-      p.triggers.main.kind === 'firing' && p.triggers.main.gun === 'rifle' ? shotRules.rifleMove : 1));
+    const moveFactor = this.senkuReleaseAt !== null ? swordTiming.senkuSlowFactor :
+      p.triggers.main.kind === 'firing' && p.triggers.main.gun === 'rifle' ? shotRules.rifleMove : 1;
+    Object.assign(p,step(p,{...input,lookDeltaX:0,lookDeltaY:0},tick < p.panelMomentumUntil,moveFactor));
     const aim = camera.sample(p.position,p.yawRad,p.pitchRad,obstacleDistance).aim;
     const targets = this.enemies.map(e=>({id:e.id,box:bounds(e)}));
     const aimDistances = targets.map(t=>boxDistance(aim,t.box));
     const target = along(aim,Math.min(obstacleDistance(aim,rules.aimRange),...aimDistances));
     const origin = chestRay(p).origin;
     const ray = { origin,direction:toward(origin,target) };
+    if (releaseSenku) {
+      const spec = catalog.blades.senku;
+      this.senkuAt = tick;
+      this.swingAt = tick - swordTiming.contact;
+      const wall = obstacleDistance(ray, spec.rangeM);
+      this.senkuArc = { origin, direction: ray.direction, length: wall, tick };
+      this.emitSparks(along(ray, 1.0), 20, 0x6bf7ff);
+      const w = swordTiming.senkuWidthM;
+      for (const enemy of this.enemies) {
+        const b = bounds(enemy);
+        const expanded = {
+          min: { x: b.min.x - w, y: b.min.y - 0.3, z: b.min.z - w },
+          max: { x: b.max.x + w, y: b.max.y + 0.3, z: b.max.z + w },
+        };
+        const at = boxDistance(ray, expanded);
+        if (at <= wall) {
+          const dealt = this.applyDamage(enemy, spec.damage, ray.direction, true);
+          const point = along(ray, at);
+          this.impact = { tick, heavy: true, point, damage: dealt };
+          this.emitSparks(point, 28, 0xffe27a);
+        }
+      }
+    }
     for (const strike of strikes) {
       const spec = catalog.blades[strike];
-      if (strike === 'senku') {
-        this.senkuAt = tick;
-        this.swingAt = tick-swordTiming.contact;
-        this.projectiles.fire(p.id,ray,aim,'asteroid',{...spec,speedMps:catalog.senkuSpeedMps},1,targets,true);
-      }
-      else {
-        const wall = obstacleDistance(ray,spec.rangeM+1);
-        const nearest = this.enemies.map(enemy=>({enemy,at:boxDistance(ray,bounds(enemy))}))
-          .sort((a,b)=>a.at-b.at || a.enemy.id-b.enemy.id)[0];
-        if (nearest && nearest.at <= spec.rangeM && nearest.at < wall) {
-          const dealt = this.applyDamage(nearest.enemy, spec.damage, ray.direction, strike === 'extension');
-          if (strike === 'kogetsu') this.impact = {tick,heavy:false,point:along(ray,nearest.at),damage:dealt};
-        }
+      const wall = obstacleDistance(ray,spec.rangeM+1);
+      const nearest = this.enemies.map(enemy=>({enemy,at:boxDistance(ray,bounds(enemy))}))
+        .sort((a,b)=>a.at-b.at || a.enemy.id-b.enemy.id)[0];
+      if (nearest && nearest.at <= spec.rangeM && nearest.at < wall) {
+        const dealt = this.applyDamage(nearest.enemy, spec.damage, ray.direction, strike === 'extension');
+        const point = along(ray,nearest.at);
+        this.emitSparks(point, 14, strike === 'extension' ? 0x7effd4 : 0xffcf68);
+        if (strike === 'kogetsu') this.impact = {tick,heavy:false,point,damage:dealt};
       }
     }
     for (const volley of volleys) this.projectiles.fire(p.id,ray,aim,volley.ammo,volley.spec,volley.count,targets);
@@ -170,6 +225,7 @@ export class TrainingCombat {
       }
     },(point,radiusM)=>{
       this.blasts.push({point,radiusM,tick});
+      this.emitSparks(point, 20, 0xff8c3a);
     });
     this.enemies = this.enemies.filter(enemy=>{
       if (enemy.hp > 0) return true;
@@ -179,7 +235,10 @@ export class TrainingCombat {
     });
     for (const {ray:slash,damage,width} of slashes) {
       const before = p.trion;
-      if (receiveHit(p,slash,obstacleDistance(slash,slashRange),damage,true,width)) this.blockedAt = tick;
+      if (receiveHit(p,slash,obstacleDistance(slash,slashRange),damage,true,width)) {
+        this.blockedAt = tick;
+        this.emitSparks(along(chestRay(p), rules.shieldOffset), 18, 0x7eeeff);
+      }
       if (p.trion < before) this.hitNoticeUntil = tick+hitNoticeTicks;
       if (!p.trion) { this.bailoutAt = tick; break; }
     }
