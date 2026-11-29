@@ -138,11 +138,13 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
           if (boss && boss.action !== priorAction && boss.action.kind === 'windup' && tactics(boss).next === 'charge') sounds.play('charge');
           if (combat.swingAt === combat.tick) sounds.play('swing');
           if (combat.impact?.tick === combat.tick || combat.blockedAt === combat.tick) sounds.play('hit');
+          if (combat.blasts.some(b => b.tick === combat.tick)) sounds.play('blast');
           status.textContent = combat.bailoutAt !== null ? 'ベイルアウト' :
             combat.tick < combat.hitNoticeUntil ? '被弾' :
             combat.enemies.some(e=>e.species === 'bamster' && e.action.kind === 'windup') ? '砲撃予告' :
             combat.enemies.some(e=>e.species === 'marmod' && e.action.kind === 'windup' && tactics(e).next === 'charge') ? '突進予告' :
-            combat.enemies.some(e=>e.action.kind === 'windup') ? '牽制斬り' : '';
+            combat.enemies.some(e=>e.action.kind === 'windup') ? '牽制斬り' :
+            combat.tick - combat.armoredAt < 24 ? '正面装甲（側面・硬直・大技が有効）' : '';
           if (combat.outcome) {
             finished = true;
             resultHeading().textContent = combat.outcome === 'victory' ? '勝利' : '敗北';
@@ -206,4 +208,3 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
   let animation = requestAnimationFrame(frame);
   return () => { sounds.close(); events.abort(); release(); cancelAnimationFrame(animation); };
 }
-

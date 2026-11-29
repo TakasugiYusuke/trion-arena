@@ -13,5 +13,6 @@ export const bossSpawn = {x:0,y:0,z:-20};
 export const slashRange = 2.6;
 export const cornerClearance = 0.05;
 export const hitNoticeTicks = 18;
+export const frontArmor = { cos: 0.45, factor: 0.35 } as const;
 
 export const flank = { minDistance: 5, lateralRatio: 0.45 } as const;

@@ -12,16 +12,20 @@ import { TICK_HZ, type InputFrame, type Loadout, type Vec3, type Ray, type GameE
 import { Projectiles } from '../entities/projectiles';
 import { ranged, adjustCube, type Volley } from './ranged';
 import { shotRules } from '../config/shooting';
-import { bossSpawn, enemies, bamster, marmod, slashRange, hitNoticeTicks } from '../config/enemies';
+import { bossSpawn, enemies, bamster, marmod, slashRange, hitNoticeTicks, frontArmor } from '../config/enemies';
 import { advanceEnemy, bounds } from '../ai/enemy';
+
+export interface BlastEvent { point: Vec3; radiusM: number; tick: number }
 
 export class TrainingCombat {
   player;
   tick = 0;
   senkuAt = -Infinity;
   swingAt = -Infinity;
+  armoredAt = -Infinity;
   impact: {tick: number; heavy: boolean; point: Vec3; damage: number} | null = null;
   defeatedAtImpact: EnemyState[] = [];
+  blasts: BlastEvent[] = [];
   private pendingBlade: 'kogetsu' | 'senku' = 'kogetsu';
   private panelReadyAt = 0;
   private cutAt: number | null = null;
@@ -40,6 +44,21 @@ export class TrainingCombat {
     this.enemies = [{id:2,species,hp:enemies[species].hp,position:bossSpawn,
       forward:{x:0,y:0,z:1},action:{kind:'search'}}];
   }
+  private applyDamage(enemy: EnemyState, baseDamage: number, incomingDir: Vec3, piercing: boolean) {
+    let damage = baseDamage;
+    if (enemy.species === 'marmod' && !piercing && enemy.action.kind !== 'recovery') {
+      const horiz = Math.hypot(incomingDir.x, incomingDir.z);
+      if (horiz > 1e-6) {
+        const frontDot = -(incomingDir.x * enemy.forward.x + incomingDir.z * enemy.forward.z) / horiz;
+        if (frontDot >= frontArmor.cos) {
+          damage = Math.max(1, Math.round(baseDamage * frontArmor.factor));
+          this.armoredAt = this.tick;
+        }
+      }
+    }
+    enemy.hp = Math.max(0, enemy.hp - damage);
+    return damage;
+  }
   cancel() {
     this.player.triggers.main = {kind:'idle'};
     releaseShield(this.player,this.tick);
@@ -48,6 +67,7 @@ export class TrainingCombat {
     if (this.outcome) return;
     this.tick++;
     this.defeatedAtImpact = [];
+    this.blasts = this.blasts.filter(b => this.tick - b.tick < shotRules.blastTicks);
     if (this.bailoutAt !== null) {
       if (this.tick-this.bailoutAt >= rules.bailout) this.outcome = 'defeat';
       return;
@@ -103,7 +123,7 @@ export class TrainingCombat {
     if (!p.trion) { this.bailoutAt = tick; this.cancel(); this.projectiles.active = []; this.shells = []; return; }
     if (p.panelMomentumUntil === tick + rules.momentum) this.panelOrigin = p.position;
     const chest = chestRay(p).origin;
-    const slashes: {ray:Ray; damage:number}[] = [];
+    const slashes: {ray:Ray; damage:number; width:number}[] = [];
     const melee = this.enemies.filter(enemy=>enemy.species === 'marmod');
     for (const enemy of this.enemies) {
       const index = melee.indexOf(enemy);
@@ -111,7 +131,10 @@ export class TrainingCombat {
       const attack = advanceEnemy(enemy,chest,tick,side);
       if (!attack) continue;
       if (enemy.species === 'bamster') this.shells.push({ray:attack,remaining:bamster.shotRangeM});
-      else slashes.push({ray:attack,damage:tactics(enemy).next === 'charge' ? footwork.chargeDamage : marmod.damage});
+      else {
+        const isCharge = tactics(enemy).next === 'charge';
+        slashes.push({ray:attack,damage:isCharge ? footwork.chargeDamage : marmod.damage,width:isCharge ? footwork.chargeWidthM : 0});
+      }
     }
     Object.assign(p,step(p,{...input,lookDeltaX:0,lookDeltaY:0},tick < p.panelMomentumUntil,
       p.triggers.main.kind === 'firing' && p.triggers.main.gun === 'rifle' ? shotRules.rifleMove : 1));
@@ -133,18 +156,20 @@ export class TrainingCombat {
         const nearest = this.enemies.map(enemy=>({enemy,at:boxDistance(ray,bounds(enemy))}))
           .sort((a,b)=>a.at-b.at || a.enemy.id-b.enemy.id)[0];
         if (nearest && nearest.at <= spec.rangeM && nearest.at < wall) {
-          nearest.enemy.hp = Math.max(0,nearest.enemy.hp-spec.damage);
-          if (strike === 'kogetsu') this.impact = {tick,heavy:false,point:along(ray,nearest.at),damage:spec.damage};
+          const dealt = this.applyDamage(nearest.enemy, spec.damage, ray.direction, strike === 'extension');
+          if (strike === 'kogetsu') this.impact = {tick,heavy:false,point:along(ray,nearest.at),damage:dealt};
         }
       }
     }
     for (const volley of volleys) this.projectiles.fire(p.id,ray,aim,volley.ammo,volley.spec,volley.count,targets);
-    this.projectiles.advance(targets,(id,damage,senku,point)=>{
+    this.projectiles.advance(targets,(id,damage,senku,point,direction,piercing)=>{
       const enemy = this.enemies.find(e=>e.id===id);
       if (enemy) {
-        enemy.hp = Math.max(0,enemy.hp-damage);
-        if (senku) this.impact = {tick,heavy:true,point,damage};
+        const dealt = this.applyDamage(enemy, damage, direction, piercing);
+        if (senku) this.impact = {tick,heavy:true,point,damage:dealt};
       }
+    },(point,radiusM)=>{
+      this.blasts.push({point,radiusM,tick});
     });
     this.enemies = this.enemies.filter(enemy=>{
       if (enemy.hp > 0) return true;
@@ -152,9 +177,9 @@ export class TrainingCombat {
       this.onDefeat?.({enemy:enemy.id});
       return false;
     });
-    for (const {ray:slash,damage} of slashes) {
+    for (const {ray:slash,damage,width} of slashes) {
       const before = p.trion;
-      if (receiveHit(p,slash,obstacleDistance(slash,slashRange),damage,true)) this.blockedAt = tick;
+      if (receiveHit(p,slash,obstacleDistance(slash,slashRange),damage,true,width)) this.blockedAt = tick;
       if (p.trion < before) this.hitNoticeUntil = tick+hitNoticeTicks;
       if (!p.trion) { this.bailoutAt = tick; break; }
     }
