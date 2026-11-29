@@ -31,8 +31,20 @@ export function sparkEffects(scene: THREE.Scene) {
   senkuGroup.visible = false;
   scene.add(senkuGroup);
 
+  // Scorpion slash / extension emerald flash
+  const scorpGroup = new THREE.Group();
+  const scorpMat = new THREE.MeshBasicMaterial({
+    color: 0x5effc4, side: THREE.DoubleSide, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const scorpBeam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 1), scorpMat);
+  const scorpArc = new THREE.Mesh(new THREE.RingGeometry(0.45, 1, 20, 1, -Math.PI / 4, Math.PI / 2), scorpMat);
+  scorpArc.rotation.x = -Math.PI / 2;
+  scorpGroup.add(scorpBeam, scorpArc);
+  scorpGroup.visible = false;
+  scene.add(scorpGroup);
+
   const dirVec = new THREE.Vector3();
-  const upVec = new THREE.Vector3(0, 1, 0);
 
   return {
     update(combat: TrainingCombat, visualTick: number) {
@@ -99,7 +111,23 @@ export function sparkEffects(scene: THREE.Scene) {
         fan.rotation.z = -Math.PI / 2;
         beamMat.opacity = Math.max(0, 1 - progress * 1.15);
         fanMat.opacity = Math.max(0, 0.75 * (1 - progress));
-        void upVec;
+      }
+
+      const sc = combat.scorpionSlash;
+      const scAge = sc ? visualTick - sc.tick : Infinity;
+      scorpGroup.visible = !!sc && scAge >= 0 && scAge < swordTiming.scorpionSlashTicks;
+      if (sc && scorpGroup.visible) {
+        const progress = scAge / swordTiming.scorpionSlashTicks;
+        const len = Math.max(1.2, sc.length);
+        scorpGroup.position.set(sc.origin.x, sc.origin.y, sc.origin.z);
+        scorpGroup.rotation.set(0, Math.atan2(sc.direction.x, sc.direction.z), 0);
+        const sweepYaw = THREE.MathUtils.lerp(-0.55, 0.55, Math.min(1, scAge / 3));
+        scorpBeam.scale.set(sc.extended ? 1.4 : 1, 1, len);
+        scorpBeam.rotation.y = sweepYaw;
+        scorpBeam.position.set(Math.sin(sweepYaw) * len * 0.5, 0, Math.cos(sweepYaw) * len * 0.5);
+        scorpArc.scale.setScalar(len);
+        scorpArc.rotation.z = -Math.PI / 2;
+        scorpMat.opacity = Math.max(0, 0.9 * (1 - progress));
       }
     },
     dispose() {
@@ -108,6 +136,7 @@ export function sparkEffects(scene: THREE.Scene) {
       sparkGeo.dispose();
       beam.geometry.dispose(); beamMat.dispose();
       fan.geometry.dispose(); fanMat.dispose();
+      scorpBeam.geometry.dispose(); scorpArc.geometry.dispose(); scorpMat.dispose();
     },
   };
 }

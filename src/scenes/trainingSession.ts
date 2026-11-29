@@ -139,7 +139,9 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
           if (combat.senkuChargeAt === combat.tick) sounds.play('iai');
           if (combat.senkuAt === combat.tick) sounds.play('senku');
           if (combat.swingAt === combat.tick) sounds.play('swing');
-          if (combat.impact?.tick === combat.tick || combat.blockedAt === combat.tick) sounds.play('hit');
+          if (combat.shotAt === combat.tick) sounds.play('shot');
+          if ((combat.impact?.tick === combat.tick && combat.impact.stop) || combat.blockedAt === combat.tick) sounds.play('hit');
+          else if (combat.rangedHitAt === combat.tick) sounds.play('rangedHit');
           if (combat.blasts.some(b => b.tick === combat.tick)) sounds.play('blast');
           status.textContent = combat.bailoutAt !== null ? 'ベイルアウト' :
             combat.tick < combat.hitNoticeUntil ? '被弾' :
@@ -155,7 +157,7 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
             if (combat.outcome === 'defeat') { release(); break; }
             status.textContent = '討伐達成';
           }
-          if (combat.impact?.tick === combat.tick) {
+          if (combat.impact?.tick === combat.tick && combat.impact.stop) {
             stopAge = 0;
             previous = combat.player.position;
             previousYaw = combat.player.yawRad; previousPitch = combat.player.pitchRad;
@@ -170,24 +172,29 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
     const cube = state.triggers.main;
     const cubeText = cube.kind === 'cube' ? '　'+cube.split+'分割 / '+({balanced:'標準',power:'威力',speed:'速度'}[cube.allocation]) : '';
     const item = state.loadout.main[state.mainSlot];
+    const impact = combat.impact;
+    const hitLine = impact && combat.tick - impact.tick < swordTiming.feedbackTicks
+      ? `${impact.label} 命中　${impact.damage}` : '';
     let hint = '';
-    if (running && !countdown && combat.bailoutAt === null &&
-        item?.kind === 'blade' && item.blade === 'kogetsu') {
-      const impact = combat.impact;
-      const hit = impact && combat.tick-impact.tick < swordTiming.feedbackTicks
-        ? (impact.heavy ? '旋空弧月' : '弧月')+' 命中　'+impact.damage : '';
-      const action = combat.senkuCharging ? '居合・旋空 溜め中…' :
-        combat.tick-combat.senkuAt < swordTiming.feedbackTicks ? '旋空弧月！' :
-        state.trion < catalog.blades.senku.cost ? '旋空にはトリオン18が必要' :
-        combat.tick < state.triggers.mainReadyAt ? '弧月・旋空 準備中' :
-        '左クリック 斬撃 ｜ Q 居合・旋空弧月';
-      hint = [action,hit].filter(Boolean).join('\n');
-    }
-    if (running && !countdown && combat.bailoutAt === null && combat.outcome === null && item?.kind === 'shooter') {
-      if (cube.kind === 'cube') {
-        hint = cube.split+'発　｜　左クリックで発射\nホイール上 / R で増やす　下 / F で減らす';
-      } else if (combat.tick < state.triggers.mainReadyAt) hint = '次のキューブを準備中';
-      else hint = gearName(item)+'　｜　左クリックでキューブ生成';
+    if (running && !countdown && combat.bailoutAt === null && combat.outcome === null) {
+      if (item?.kind === 'blade' && item.blade === 'kogetsu') {
+        const action = combat.senkuCharging ? '居合・旋空 溜め中…' :
+          combat.tick-combat.senkuAt < swordTiming.feedbackTicks ? '旋空弧月！' :
+          state.trion < catalog.blades.senku.cost ? '旋空にはトリオン18が必要' :
+          combat.tick < state.triggers.mainReadyAt ? '弧月・旋空 準備中' :
+          '左クリック 斬撃 ｜ Q 居合・旋空弧月';
+        hint = [action, hitLine].filter(Boolean).join('\n');
+      } else if (item?.kind === 'blade' && item.blade === 'scorpion') {
+        hint = ['左クリック 高速斬撃 ｜ 長押し 延長変形', hitLine].filter(Boolean).join('\n');
+      } else if (item?.kind === 'shooter') {
+        const base = cube.kind === 'cube'
+          ? cube.split+'発　｜　左クリックで発射\nホイール上 / R で増やす　下 / F で減らす'
+          : combat.tick < state.triggers.mainReadyAt ? '次のキューブを準備中'
+          : gearName(item)+'　｜　左クリックでキューブ生成';
+        hint = [base, hitLine].filter(Boolean).join('\n');
+      } else if (item?.kind === 'gunner') {
+        hint = [gearName(item)+'　｜　左クリック長押しで連射', hitLine].filter(Boolean).join('\n');
+      }
     }
     if (guide.textContent !== hint) guide.textContent = hint;
     const trionLabel = 'トリオン ' + Math.ceil(state.trion) + ' / ' + state.maxTrion;

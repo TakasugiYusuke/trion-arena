@@ -18,6 +18,8 @@ import { advanceEnemy, bounds } from '../ai/enemy';
 export interface BlastEvent { point: Vec3; radiusM: number; tick: number }
 export interface SparkBurst { id: number; point: Vec3; tick: number; count: number; color: number }
 export interface SenkuArc { origin: Vec3; direction: Vec3; length: number; tick: number }
+export interface ScorpionSlash { origin: Vec3; direction: Vec3; length: number; extended: boolean; tick: number }
+export interface ImpactInfo { tick: number; heavy: boolean; stop: boolean; point: Vec3; damage: number; label: string }
 
 export class TrainingCombat {
   player;
@@ -25,12 +27,15 @@ export class TrainingCombat {
   senkuChargeAt = -Infinity;
   senkuAt = -Infinity;
   swingAt = -Infinity;
+  shotAt = -Infinity;
+  rangedHitAt = -Infinity;
   armoredAt = -Infinity;
-  impact: {tick: number; heavy: boolean; point: Vec3; damage: number} | null = null;
+  impact: ImpactInfo | null = null;
   defeatedAtImpact: EnemyState[] = [];
   blasts: BlastEvent[] = [];
   sparks: SparkBurst[] = [];
   senkuArc: SenkuArc | null = null;
+  scorpionSlash: ScorpionSlash | null = null;
   private nextSparkId = 1;
   private senkuReleaseAt: number | null = null;
   private pendingBlade: 'kogetsu' = 'kogetsu';
@@ -83,6 +88,7 @@ export class TrainingCombat {
     this.blasts = this.blasts.filter(b => this.tick - b.tick < shotRules.blastTicks);
     this.sparks = this.sparks.filter(s => this.tick - s.tick < swordTiming.sparkTicks);
     if (this.senkuArc && this.tick - this.senkuArc.tick >= swordTiming.senkuArcTicks) this.senkuArc = null;
+    if (this.scorpionSlash && this.tick - this.scorpionSlash.tick >= swordTiming.scorpionSlashTicks) this.scorpionSlash = null;
     if (this.bailoutAt !== null) {
       if (this.tick-this.bailoutAt >= rules.bailout) this.outcome = 'defeat';
       return;
@@ -126,7 +132,10 @@ export class TrainingCombat {
             this.swingAt = tick;
             this.pendingBlade = 'kogetsu';
             this.cutAt = tick+swordTiming.contact;
-          } else if (attack) strikes.push(attack);
+          } else if (attack) {
+            this.swingAt = tick;
+            strikes.push(attack);
+          }
         } else {
           const volley = ranged(p,tick,edge.action);
           if (volley) volleys.push(volley);
@@ -140,7 +149,7 @@ export class TrainingCombat {
     const burst = p.trion > 0 && ranged(p,tick,'hold');
     if (burst) volleys.push(burst);
     if (this.cutAt === tick) { strikes.push(this.pendingBlade); this.cutAt = null; }
-    if (special) strikes.push(special);
+    if (special) { this.swingAt = tick; strikes.push(special); }
     let releaseSenku = false;
     if (this.senkuReleaseAt === tick) {
       this.senkuReleaseAt = null;
@@ -153,7 +162,6 @@ export class TrainingCombat {
       p.panelMomentumUntil = Math.max(p.panelMomentumUntil, tick + swordTiming.senkuLungeTicks);
     }
     if (p.triggers.sub.kind === 'shield') {
-      // Round only the floating-point noise from the fixed 0.1-unit upkeep.
       p.trion = Math.max(0,Number((p.trion-catalog.shield.upkeepPerSecond/TICK_HZ).toFixed(10)));
     }
     if (!p.trion) { this.bailoutAt = tick; this.cancel(); this.projectiles.active = []; this.shells = []; return; }
@@ -199,7 +207,7 @@ export class TrainingCombat {
         if (at <= wall) {
           const dealt = this.applyDamage(enemy, spec.damage, ray.direction, true);
           const point = along(ray, at);
-          this.impact = { tick, heavy: true, point, damage: dealt };
+          this.impact = { tick, heavy: true, stop: true, point, damage: dealt, label: '旋空弧月' };
           this.emitSparks(point, 28, 0xffe27a);
         }
       }
@@ -207,21 +215,30 @@ export class TrainingCombat {
     for (const strike of strikes) {
       const spec = catalog.blades[strike];
       const wall = obstacleDistance(ray,spec.rangeM+1);
+      if (strike === 'scorpion' || strike === 'extension') {
+        this.scorpionSlash = { origin, direction: ray.direction, length: Math.min(wall, spec.rangeM), extended: strike === 'extension', tick };
+      }
       const nearest = this.enemies.map(enemy=>({enemy,at:boxDistance(ray,bounds(enemy))}))
         .sort((a,b)=>a.at-b.at || a.enemy.id-b.enemy.id)[0];
       if (nearest && nearest.at <= spec.rangeM && nearest.at < wall) {
         const dealt = this.applyDamage(nearest.enemy, spec.damage, ray.direction, strike === 'extension');
         const point = along(ray,nearest.at);
-        this.emitSparks(point, 14, strike === 'extension' ? 0x7effd4 : 0xffcf68);
-        if (strike === 'kogetsu') this.impact = {tick,heavy:false,point,damage:dealt};
+        this.emitSparks(point, strike === 'extension' ? 20 : 14, strike === 'kogetsu' ? 0xffcf68 : 0x5effc4);
+        const label = strike === 'kogetsu' ? '弧月' : strike === 'extension' ? '延長変形' : 'スコーピオン';
+        this.impact = {tick, heavy: strike === 'extension', stop: true, point, damage: dealt, label};
       }
     }
+    if (volleys.length) this.shotAt = tick;
     for (const volley of volleys) this.projectiles.fire(p.id,ray,aim,volley.ammo,volley.spec,volley.count,targets);
     this.projectiles.advance(targets,(id,damage,senku,point,direction,piercing)=>{
       const enemy = this.enemies.find(e=>e.id===id);
       if (enemy) {
         const dealt = this.applyDamage(enemy, damage, direction, piercing);
-        if (senku) this.impact = {tick,heavy:true,point,damage:dealt};
+        this.rangedHitAt = tick;
+        const color = piercing ? 0xff8c3a : 0x6bf7ff;
+        this.emitSparks(point, piercing ? 14 : 9, color);
+        const label = senku ? '旋空弧月' : piercing ? 'メテオラ' : '射撃';
+        this.impact = {tick, heavy: senku, stop: senku, point, damage: Math.round(dealt), label};
       }
     },(point,radiusM)=>{
       this.blasts.push({point,radiusM,tick});
@@ -229,7 +246,7 @@ export class TrainingCombat {
     });
     this.enemies = this.enemies.filter(enemy=>{
       if (enemy.hp > 0) return true;
-      if (this.impact?.tick === tick) this.defeatedAtImpact.push(enemy);
+      if (this.impact?.tick === tick && this.impact.stop) this.defeatedAtImpact.push(enemy);
       this.onDefeat?.({enemy:enemy.id});
       return false;
     });

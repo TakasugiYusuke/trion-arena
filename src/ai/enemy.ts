@@ -1,4 +1,4 @@
-import { chargeStep, maneuver, tactics } from './marmod';
+import { chargeStep, maneuver, moveMarmod, stepLeap, tactics } from './marmod';
 import { footwork } from '../config/melee';
 import { enemies, flank } from '../config/enemies';
 import { obstacleDistance, slide } from '../core/collision';
@@ -26,14 +26,17 @@ export function advanceEnemy(enemy: EnemyState, chest: Vec3, tick: number, flank
     }
     if (charge && tick > action.endsAt-footwork.chargeTravel) {
       chargeStep(enemy,action.aimPoint,tick-action.endsAt+footwork.chargeTravel);
+    } else if (state) {
+      moveMarmod(enemy, 0, 0);
     }
     if (tick < action.endsAt) return;
     enemy.action = {kind:'recovery',endsAt:tick+(charge ? (rage ? footwork.rageRecovery : footwork.chargeRecovery) : (rage ? footwork.ragePokeRecovery : spec.recoveryTicks))};
-    const contact = {...enemy.position,y:origin.y};
+    const contact = {...enemy.position,y:enemy.position.y+spec.halfSize.y};
     return {origin:contact,direction:toward(contact,action.aimPoint)};
 
   }
   if (action.kind === 'recovery') {
+    if (state) moveMarmod(enemy, 0, 0);
     if (tick >= action.endsAt) {
       enemy.action = {kind:'approach'};
       if (state) {
@@ -47,11 +50,13 @@ export function advanceEnemy(enemy: EnemyState, chest: Vec3, tick: number, flank
   }
   if (distance > spec.detectM) { enemy.action = {kind:'search'}; return; }
   if (action.kind === 'search') { enemy.action = {kind:'approach'}; return; }
+  if (state && stepLeap(enemy, chest, distance, tick)) return;
   const ray = {origin,direction:toward(origin,chest)};
   const length = Math.hypot(distance,chest.y-origin.y);
   const visible = obstacleDistance(ray,length) >= length;
-  if (state && visible && waypoint(p,chest,enemy.species) === chest && maneuver(enemy,chest,distance,tick)) return;
-  if (distance <= (charge ? footwork.chargeM : spec.attackM) && visible) {
+  const sameLevel = !state || Math.abs(chest.y - origin.y) <= 2.4;
+  if (state && sameLevel && visible && waypoint(p,chest,enemy.species) === chest && maneuver(enemy,chest,distance,tick)) return;
+  if (distance <= (charge ? footwork.chargeM : spec.attackM) && visible && sameLevel) {
     enemy.forward = ray.direction;
     enemy.action = {kind:'windup',aimPoint:chest,endsAt:tick+(charge ? footwork.chargeWindup+footwork.chargeTravel : spec.windupTicks)};
     return;
@@ -73,9 +78,13 @@ export function advanceEnemy(enemy: EnemyState, chest: Vec3, tick: number, flank
   ) < Math.hypot(goal.x-p.x,goal.z-p.z)) next = waypoint(p,chest,enemy.species);
   const dx = next.x-p.x, dz = next.z-p.z;
   const travel = Math.hypot(dx,dz);
-  if (!travel) return;
+  if (!travel) { if (state) moveMarmod(enemy, 0, 0); return; }
   enemy.forward = {x:dx/travel,y:0,z:dz/travel};
   const ratio = Math.min(1,spec.moveMps*(rage ? footwork.rageSpeed : 1)/TICK_HZ/travel);
-  const hit = slide(origin,{x:dx*ratio,y:0,z:dz*ratio},spec.halfSize);
-  enemy.position = {x:hit.position.x,y:p.y,z:hit.position.z};
+  if (state) {
+    moveMarmod(enemy, dx*ratio, dz*ratio);
+  } else {
+    const hit = slide(origin,{x:dx*ratio,y:0,z:dz*ratio},spec.halfSize);
+    enemy.position = {x:hit.position.x,y:p.y,z:hit.position.z};
+  }
 }

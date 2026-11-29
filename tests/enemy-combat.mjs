@@ -9,8 +9,8 @@ try {
   const idle = {edges:[], lookDeltaX:0, lookDeltaY:0, moveForward:0, moveX:0, dash:false};
   for (const [species,windup,recovery] of [['marmod',15,36],['bamster',48,96]]) {
     const enemy = new TrainingCombat(undefined,species).enemies[0];
-    enemy.position = {x:7.5,y:0,z:-10};
-    const chest = {x:7.5,y:1.25,z:10};
+    enemy.position = {x:6.5,y:0,z:-10};
+    const chest = {x:6.5,y:1.25,z:10};
     let warning, attack;
     for (let tick=1; tick<=1800; tick++) {
       const ray = advanceEnemy(enemy,chest,tick);
@@ -41,8 +41,8 @@ try {
     assert.equal(combat.player.trion,dodge ? 1000 : 952);
   }
   const covered = new TrainingCombat(undefined,'bamster');
-  covered.player.position = {x:7.5,y:0,z:6};
-  covered.shells.push({ray:{origin:{x:7.5,y:1,z:-8},direction:{x:0,y:0,z:1}},remaining:32});
+  covered.player.position = {x:6.5,y:0,z:6};
+  covered.shells.push({ray:{origin:{x:6.5,y:1,z:-8},direction:{x:0,y:0,z:1}},remaining:32});
   for (let tick=1; tick<=50; tick++) covered.update(idle,shoulder);
   assert.equal(covered.player.trion,1000);
   assert.equal(covered.shells.length,0);
@@ -111,6 +111,17 @@ try {
   }
   assert.ok(roofMaxY > 4, 'Air Grasshopper should clear rooftops (>4m)');
 
+  // Marmod leaps upward when player is on a rooftop.
+  const leapTest = new TrainingCombat();
+  leapTest.enemies[0].position = {x:-6.5,y:0,z:7};
+  leapTest.enemies[0].action = {kind:'approach'};
+  let leapMaxY = 0;
+  for (let t=1;t<=60;t++) {
+    advanceEnemy(leapTest.enemies[0], {x:-6.5,y:4.25,z:2.5}, t);
+    leapMaxY = Math.max(leapMaxY, leapTest.enemies[0].position.y);
+  }
+  assert.ok(leapMaxY > 2.5, 'Marmod should leap upward to pursue rooftop player');
+
   // Iai Senku: charges for 16 ticks, lunges, emits extended arc + sparks, pierces front armor.
   const iaiTest = new TrainingCombat();
   iaiTest.enemies[0].position = {x:0,y:0,z:6};
@@ -124,13 +135,25 @@ try {
   assert.equal(iaiTest.impact?.heavy, true);
   assert.equal(iaiTest.impact?.damage, 85, 'Iai Senku should pierce front armor for full 85 damage');
 
-  // 3-slot main trigger switching via selectMain.
-  const switchTest = new TrainingCombat();
-  assert.equal(switchTest.player.mainSlot, 0);
-  switchTest.update({...idle,edges:[{action:'selectMain',slot:1}]},shoulder);
-  assert.equal(switchTest.player.mainSlot, 1);
-  switchTest.update({...idle,edges:[{action:'selectMain',slot:2}]},shoulder);
-  assert.equal(switchTest.player.mainSlot, 2);
+  // Scorpion slash emits scorpionSlash effect & impact label.
+  const scorpTest = new TrainingCombat();
+  scorpTest.enemies[0].position = {x:0,y:0,z:12.6};
+  scorpTest.update({...idle,edges:[{action:'selectMain',slot:2},{action:'press',hand:'main'}]},shoulder);
+  assert.ok(scorpTest.scorpionSlash !== null, 'Scorpion should emit slash visual');
+  assert.equal(scorpTest.impact?.label, 'スコーピオン');
+
+  // Ranged shot triggers shotAt, rangedHitAt, sparks, and non-stopping impact feedback.
+  const rangedTest = new TrainingCombat({main:[{kind:'gunner',gun:'rifle',ammo:'asteroid'},null,null,null],sub:[{kind:'shield'},{kind:'grasshopper'},null,null]});
+  rangedTest.enemies[0].position = {x:0,y:0,z:6};
+  rangedTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
+  assert.equal(rangedTest.shotAt, 1);
+  let sawRangedHit = false;
+  for (let t=2;t<=30;t++) {
+    rangedTest.update(idle,shoulder);
+    if (rangedTest.rangedHitAt === t) sawRangedHit = true;
+  }
+  assert.ok(sawRangedHit, 'Ranged shot should emit rangedHitAt feedback');
+  assert.equal(rangedTest.impact?.stop, false);
 
   // Front armor reduces frontal Kogetsu hit.
   const armorTest = new TrainingCombat();

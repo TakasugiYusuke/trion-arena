@@ -48,17 +48,19 @@ export function trainingProps(scene: THREE.Scene) {
   const blastMeshes: THREE.Mesh<THREE.SphereGeometry,THREE.MeshBasicMaterial>[] = [];
   const shield = new THREE.Mesh(new THREE.CircleGeometry(rules.shieldRadius,48),
     new THREE.MeshBasicMaterial({color:0x5dcfff,transparent:true,opacity:0.45,side:THREE.DoubleSide,depthWrite:false}));
-  const shot = new THREE.Mesh(new THREE.OctahedronGeometry(0.22),new THREE.MeshBasicMaterial({color:0xffeab2}));
-  const senkuShape = new THREE.RingGeometry(0.65,0.94,24,1,-Math.PI/3,2*Math.PI/3);
-  const senkuGlow = new THREE.MeshBasicMaterial({color:0x51f2ff,side:THREE.DoubleSide,
-    transparent:true,opacity:0.88,blending:THREE.AdditiveBlending,depthWrite:false});
+  const asteroidGeo = new THREE.BoxGeometry(0.11,0.11,0.9);
+  const asteroidMat = new THREE.MeshBasicMaterial({color:0x4ef2ff});
+  const houndGeo = new THREE.BoxGeometry(0.12,0.12,1.0);
+  const houndMat = new THREE.MeshBasicMaterial({color:0xffd95c});
+  const meteoraGeo = new THREE.SphereGeometry(0.24,10,8);
+  const meteoraMat = new THREE.MeshBasicMaterial({color:0xff6a2b});
   const shots: THREE.Mesh[] = [];
   const cube = new THREE.Group();
   const cubeShape = new THREE.BoxGeometry(0.14,0.14,0.14);
   const cubeSurface = new THREE.MeshStandardMaterial({color:0x95ffcd,emissive:0x174c3b});
   for (let i=0;i<16;i++) cube.add(new THREE.Mesh(cubeShape,cubeSurface));
   scene.add(cube);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07,0.09,1),new THREE.MeshStandardMaterial({color:0xb1ffef}));
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07,0.09,1),new THREE.MeshStandardMaterial({color:0x7effd4,emissive:0x115944}));
   const panel = new THREE.Mesh(new THREE.RingGeometry(0.25,0.65,6),new THREE.MeshBasicMaterial({color:0x63f2a0,side:THREE.DoubleSide}));
   panel.rotation.x = -Math.PI/2;
   scene.add(shield,blade,panel);
@@ -126,7 +128,7 @@ export function trainingProps(scene: THREE.Scene) {
       const player = combat.player, item = player.loadout.main[player.mainSlot];
       blade.visible = item?.kind === 'blade' && item.blade === 'scorpion' && combat.bailoutAt === null;
       if (item?.kind === 'blade') {
-        const length = item.blade === 'kogetsu' ? 1.1 : 0.55;
+        const length = item.blade === 'kogetsu' ? 1.1 : 0.65;
         blade.scale.z = length;
         blade.position.copy(along(ray,length/2));
         blade.position.x += 0.32*Math.cos(player.yawRad);
@@ -157,18 +159,19 @@ export function trainingProps(scene: THREE.Scene) {
         cube.rotation.y = -player.yawRad;
       }
       while (shots.length < combat.projectiles.active.length) {
-        const mesh = shot.clone(); shots.push(mesh); scene.add(mesh);
+        const mesh = new THREE.Mesh(asteroidGeo,asteroidMat); shots.push(mesh); scene.add(mesh);
       }
       shots.forEach((mesh,i)=>{
         const round = combat.projectiles.active[i];
         mesh.visible = !!round && round.delay === 0;
         if (!round || round.delay > 0) return;
         mesh.position.copy(round.position);
-        mesh.geometry = round.senku ? senkuShape : shot.geometry;
-        mesh.material = round.senku ? senkuGlow : shot.material;
+        const kind = round.effect.kind;
+        mesh.geometry = kind === 'explosive' ? meteoraGeo : kind === 'homing' ? houndGeo : asteroidGeo;
+        mesh.material = kind === 'explosive' ? meteoraMat : kind === 'homing' ? houndMat : asteroidMat;
         mesh.lookAt(direction.copy(round.position).add(round.direction));
       });
     },
-    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); blastShape.dispose(); blastMeshes.forEach(m=>m.material.dispose()); cubeSurface.dispose(); shot.geometry.dispose(); senkuShape.dispose(); senkuGlow.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,shot,blade,panel]) mesh.material.dispose(); },
+    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); blastShape.dispose(); blastMeshes.forEach(m=>m.material.dispose()); cubeSurface.dispose(); asteroidGeo.dispose(); asteroidMat.dispose(); houndGeo.dispose(); houndMat.dispose(); meteoraGeo.dispose(); meteoraMat.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,blade,panel]) mesh.material.dispose(); },
   };
 }
