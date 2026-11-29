@@ -1,6 +1,8 @@
 import { kogetsu } from './kogetsu';
 import { sparkEffects } from './sparks';
+import { damagePopups } from './damagePopups';
 import { swordTiming } from '../config/melee';
+import { easeOutCubic, feel } from '../config/feel';
 import { trainingProps } from './trainingProps';
 import { trainingSession } from './trainingSession';
 import * as THREE from 'three';
@@ -113,6 +115,7 @@ lockMarker.visible = false;
 scene.add(lockMarker);
 const props = trainingProps(scene);
 const sparks = sparkEffects(scene);
+const popups = damagePopups();
 const stop = trainingSession(canvas, (position, yaw, pose, combat, visualTick, stopAge, focused) => {
   const item = combat.player.loadout.main[combat.player.mainSlot];
   const equipped = item?.kind === 'blade' && item.blade === 'kogetsu' && combat.bailoutAt === null;
@@ -123,14 +126,27 @@ const stop = trainingSession(canvas, (position, yaw, pose, combat, visualTick, s
   sparks.update(combat,visualTick);
   body.position.copy(position);
   body.rotation.y = -yaw;
+  const be = combat.bodyEvent;
+  const beAge = be ? visualTick - be.tick : Infinity;
+  if (be && beAge >= 0 && beAge < feel.squash.bodyDuration) {
+    const t = easeOutCubic(beAge / feel.squash.bodyDuration);
+    const sy = THREE.MathUtils.lerp(be.kind === 'jump' ? feel.squash.jumpStretchY : feel.squash.landSquashY, 1, t);
+    const sxz = THREE.MathUtils.lerp(be.kind === 'jump' ? feel.squash.jumpSquashXZ : feel.squash.landStretchXZ, 1, t);
+    body.scale.set(sxz, sy, sxz);
+  } else {
+    body.scale.set(1, 1, 1);
+  }
   camera.position.copy(pose.eye);
   target.copy(pose.eye).add(pose.aim.direction);
   camera.lookAt(target);
   document.body.classList.toggle('impact-frame',stopAge !== null && stopAge < swordTiming.impact && combat.impact?.heavy === true);
-  if (stopAge !== null) {
-    const strength = swordTiming.shakeM*(1-stopAge/swordTiming.stop);
-    camera.translateX(strength*Math.cos(Math.PI*stopAge));
-    camera.translateY(strength*Math.sin(Math.PI*stopAge)/2);
+  const sh = combat.shakeEvent;
+  const shAge = sh ? visualTick - sh.tick : Infinity;
+  if (sh && shAge >= 0 && shAge < feel.shake.durationTicks) {
+    const decay = (1 - shAge / feel.shake.durationTicks) ** 2;
+    const amp = sh.strength * decay;
+    camera.translateX(amp * Math.cos(shAge * 2.7));
+    camera.translateY(amp * Math.sin(shAge * 3.9) * 0.7);
   }
   lockMarker.visible = focused !== null;
   if (focused) {
@@ -147,11 +163,12 @@ const stop = trainingSession(canvas, (position, yaw, pose, combat, visualTick, s
     contact.scale.setScalar(1+age/swordTiming.feedbackTicks);
     contact.material.opacity = 1-age/swordTiming.feedbackTicks;
   }
+  popups.update(combat, camera, visualTick);
   renderer.render(scene, camera);
 });
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
-  stop(); props.dispose(); sparks.dispose(); sword.dispose(); contact.material.dispose(); lockMarker.material.dispose(); document.body.classList.remove('impact-frame');
+  stop(); props.dispose(); sparks.dispose(); popups.dispose(); sword.dispose(); contact.material.dispose(); lockMarker.material.dispose(); document.body.classList.remove('impact-frame');
   window.removeEventListener('resize', resize);
   scene.traverse(object => {
     if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) object.geometry.dispose();

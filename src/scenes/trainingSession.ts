@@ -43,7 +43,7 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
   const newMatch = () => { const { loadout, species } = selection(); return new TrainingCombat(loadout, species); };
   let combat = newMatch(), previous = combat.player.position;
   let previousYaw = combat.player.yawRad, previousPitch = combat.player.pitchRad;
-  let stopAge: number | null = null, victoryFrames = 0;
+  let stopAge: number | null = null, stopLimit: number = swordTiming.stop, victoryFrames = 0;
   let started = false, finished = false;
   let countdown = movement.countdownSeconds * TICK_HZ;
   let running = false, tickFraction = 0, last = performance.now();
@@ -114,10 +114,10 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
     if (running) {
       let elapsed = Math.min(movement.maxFrameSeconds, Math.max(0, now - last) / 1000) * TICK_HZ;
       if (stopAge !== null) {
-        const held = Math.min(elapsed,swordTiming.stop-stopAge);
+        const held = Math.min(elapsed,stopLimit-stopAge);
         stopAge += held;
         elapsed -= held;
-        if (stopAge >= swordTiming.stop) stopAge = null;
+        if (stopAge >= stopLimit) stopAge = null;
       }
       tickFraction += elapsed;
       while (tickFraction >= 1) {
@@ -164,7 +164,7 @@ export function trainingSession(canvas: HTMLCanvasElement, render: (position: Ve
             status.textContent = combat.species === 'agent' ? '相手ベイルアウト・勝利！' : '討伐達成';
           }
           if (combat.impact?.tick === combat.tick && combat.impact.stop) {
-            stopAge = 0;
+            stopAge = 0; stopLimit = combat.impact.stopTicks;
             previous = combat.player.position;
             previousYaw = combat.player.yawRad; previousPitch = combat.player.pitchRad;
             tickFraction = 0;

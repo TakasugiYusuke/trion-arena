@@ -134,6 +134,11 @@ try {
   assert.ok(iaiTest.senkuArc !== null, 'Senku release should emit extended blade arc');
   assert.equal(iaiTest.impact?.heavy, true);
   assert.equal(iaiTest.impact?.damage, 85, 'Iai Senku should pierce front armor for full 85 damage');
+  assert.ok(iaiTest.popups.length > 0, 'Hit should emit floating damage popup');
+  assert.ok(iaiTest.shakeEvent !== null, 'Hit should trigger camera shake');
+  const zBeforeKb = iaiTest.enemies[0].position.z;
+  for (let t=18;t<=24;t++) iaiTest.update(idle,shoulder);
+  assert.ok(iaiTest.enemies[0].position.z < zBeforeKb - 0.5, 'Iai Senku should knock enemy backward');
 
   // Scorpion slash emits scorpionSlash effect & impact label.
   const scorpTest = new TrainingCombat();

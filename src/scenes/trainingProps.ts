@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { footwork } from '../config/melee';
+import { easeOutCubic, feel } from '../config/feel';
 import { tactics } from '../ai/marmod';
 import { agentState } from '../ai/agent';
+import { enemyHitAge } from '../entities/knockback';
 import { shotRules } from '../config/shooting';
 import { marmod, bamster } from '../config/enemies';
 import type { Vec3 } from '../types';
@@ -9,6 +11,17 @@ import { rules } from '../config/combat';
 import { chestRay } from '../triggers/support';
 import { along } from '../core/rays';
 import type { TrainingCombat } from '../triggers/trainingCombat';
+
+function applySquash(obj: THREE.Object3D, hitAge: number) {
+  if (hitAge >= 0 && hitAge < feel.squash.hitDuration) {
+    const t = easeOutCubic(hitAge / feel.squash.hitDuration);
+    const xz = THREE.MathUtils.lerp(feel.squash.hitScaleXZ, 1, t);
+    const y = THREE.MathUtils.lerp(feel.squash.hitScaleY, 1, t);
+    obj.scale.set(xz, y, xz);
+  } else {
+    obj.scale.set(1, 1, 1);
+  }
+}
 
 export function trainingProps(scene: THREE.Scene) {
   const h = marmod.halfSize;
@@ -31,7 +44,6 @@ export function trainingProps(scene: THREE.Scene) {
     scene.add(frame);
     return {frame,shell,core};
   });
-  // Humanoid Border Agent mesh (crimson tactical accents + Kogetsu + frontal Shield)
   const agentSuit = new THREE.MeshStandardMaterial({color:0x2a2433,roughness:0.6});
   const agentTrim = new THREE.MeshStandardMaterial({color:0xe0485a,emissive:0x4a0f18});
   const agentHead = new THREE.MeshStandardMaterial({color:0xe2dde8});
@@ -121,8 +133,11 @@ export function trainingProps(scene: THREE.Scene) {
         frame.rotation.order = 'YXZ';
         frame.rotation.x = lean*footwork.recoilRad;
         frame.position.y -= Math.abs(lean)*h.y/4;
-        shell.emissive.setHex(enemy.action.kind === 'windup' && charge ? 0xb7250b : enemy.hp <= marmod.hp/2 ? 0x6b0317 : 0);
-        core.emissive.setHex(enemy.action.kind === 'windup' ? 0xff491f : enemy.hp <= marmod.hp/2 ? 0xd10027 : 0x582509);
+        const hitAge = enemyHitAge(enemy, visualTick);
+        applySquash(frame, hitAge);
+        const flash = hitAge >= 0 && hitAge < feel.squash.flashTicks;
+        shell.emissive.setHex(flash ? 0xd8f8ff : enemy.action.kind === 'windup' && charge ? 0xb7250b : enemy.hp <= marmod.hp/2 ? 0x6b0317 : 0);
+        core.emissive.setHex(flash ? 0xffffff : enemy.action.kind === 'windup' ? 0xff491f : enemy.hp <= marmod.hp/2 ? 0xd10027 : 0x582509);
       });
       const agentEnemy = visibleEnemies.find(e=>e.species === 'agent');
       agentGroup.visible = !!agentEnemy;
@@ -131,7 +146,11 @@ export function trainingProps(scene: THREE.Scene) {
         agentGroup.position.copy(agentEnemy.position);
         agentGroup.rotation.y = Math.atan2(agentEnemy.forward.x,agentEnemy.forward.z);
         aShield.visible = st.shieldActive;
-        agentTrim.emissive.setHex(agentEnemy.action.kind === 'windup' ? 0xff3b2f : combat.tick < st.shieldBrokenUntil ? 0x224466 : 0x4a0f18);
+        const hitAge = enemyHitAge(agentEnemy, visualTick);
+        applySquash(agentGroup, hitAge);
+        const flash = hitAge >= 0 && hitAge < feel.squash.flashTicks;
+        agentSuit.emissive.setHex(flash ? 0x99d8ff : 0);
+        agentTrim.emissive.setHex(flash ? 0xffffff : agentEnemy.action.kind === 'windup' ? 0xff3b2f : combat.tick < st.shieldBrokenUntil ? 0x224466 : 0x4a0f18);
       }
       const artillery = visibleEnemies.filter(e=>e.species === 'bamster');
       cannons.forEach(({cannon,muzzle},i)=>{
