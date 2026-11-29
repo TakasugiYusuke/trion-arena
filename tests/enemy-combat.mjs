@@ -61,32 +61,68 @@ try {
   assert.ok(duel.impact.point.z < 12);
   assert.equal(duel.outcome,'victory');
   assert.deepEqual(kills,[2]);
-  // After a poke, watch the retreat and evade the committed charge.
+
+  // After a poke, watch the retreat and evade the committed charge with Grasshopper.
   const challenge = new TrainingCombat();
   const attacker = challenge.enemies[0];
   challenge.enemies = [attacker];
   attacker.position = {x:0,y:0,z:10};
   let chargeWarning, chargeContact, startPosition, recoveryPosition, beforeCharge;
   for (let tick=1;tick<300;tick++) {
-    const dodge = chargeWarning !== undefined && chargeContact === undefined && tick-chargeWarning>=28;
-    challenge.update({...idle,moveX:dodge ? 1 : 0,dash:dodge},shoulder);
+    const hop = chargeWarning !== undefined && chargeContact === undefined && tick-chargeWarning===38;
+    challenge.update({...idle,moveX:hop ? 1 : 0,edges:hop ? [{action:'grasshopper'}] : []},shoulder);
     if (tick===54) startPosition = attacker.position;
-    if (attacker.action.kind==='windup' && attacker.action.endsAt-tick===75) {
+    if (attacker.action.kind==='windup' && attacker.action.endsAt-tick===45) {
       chargeWarning=tick;
       assert.ok(attacker.position.z < startPosition.z);
       beforeCharge=challenge.player.trion;
     }
     if (chargeWarning && !chargeContact && attacker.action.kind==='recovery') {
       chargeContact=tick;
-      assert.equal(tick-chargeWarning,75);
-      assert.equal(attacker.action.endsAt-tick,90);
-      assert.equal(challenge.player.trion,beforeCharge);
+      assert.equal(tick-chargeWarning,45);
+      assert.equal(attacker.action.endsAt-tick,60);
+      assert.equal(challenge.player.trion,beforeCharge - 14);
       recoveryPosition=attacker.position;
     }
-    if (chargeContact && tick-chargeContact<90) assert.deepEqual(attacker.position,recoveryPosition);
-    if (chargeContact && tick===chargeContact+90) break;
+    if (chargeContact && tick-chargeContact<60) assert.deepEqual(attacker.position,recoveryPosition);
+    if (chargeContact && tick===chargeContact+60) break;
   }
   assert.ok(chargeContact);
+
+  // Grasshopper launches fast and low horizontally.
+  const hopTest = new TrainingCombat();
+  const z0 = hopTest.player.position.z;
+  let maxY = 0;
+  hopTest.update({...idle,moveForward:1,edges:[{action:'grasshopper'}]},shoulder);
+  for (let t=2;t<=25;t++) {
+    hopTest.update(idle,shoulder);
+    maxY = Math.max(maxY, hopTest.player.position.y);
+  }
+  assert.ok(z0 - hopTest.player.position.z > 6, 'Grasshopper should cover >6m horizontally');
+  assert.ok(maxY < 1.2, 'Grasshopper should stay low');
+
+  // Front armor reduces frontal Kogetsu hit, but recovery exposes full damage.
+  const armorTest = new TrainingCombat();
+  armorTest.enemies[0].position = {x:0,y:0,z:10};
+  armorTest.enemies[0].forward = {x:0,y:0,z:1};
+  armorTest.enemies[0].action = {kind:'approach'};
+  armorTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
+  for (let t=2;t<=7;t++) armorTest.update(idle,shoulder);
+  assert.ok(armorTest.impact.damage < 55, 'Frontal hit should be reduced by front armor');
+  assert.equal(armorTest.armoredAt, 7);
+
+  // Meteora triggers a visible blast event.
+  const meteoraTest = new TrainingCombat({main:[{kind:'shooter',ammo:'meteora'},null,null,null],sub:[{kind:'shield'},{kind:'grasshopper'},null,null]});
+  meteoraTest.enemies[0].position = {x:0,y:0,z:6};
+  meteoraTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
+  meteoraTest.update({...idle,edges:[{action:'press',hand:'main'}]},shoulder);
+  let sawBlast = false;
+  for (let t=3;t<=40;t++) {
+    meteoraTest.update(idle,shoulder);
+    if (meteoraTest.blasts.length > 0) sawBlast = true;
+  }
+  assert.ok(sawBlast, 'Meteora must emit a blast event');
+
   const match = new TrainingCombat();
   assert.equal(match.enemies.length,1);
   match.enemies[0].hp = 0;

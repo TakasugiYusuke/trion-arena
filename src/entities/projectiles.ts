@@ -34,25 +34,35 @@ function steer(forward: Vec3, desired: Vec3, limit: number) {
   const tangent = distance(zero,perpendicular) < 1e-10 ? right(forward) : toward(zero,perpendicular);
   return tilted(forward,tangent,limit);
 }
-type Round = ProjectileState & { senku: boolean };
+type Round = ProjectileState & { senku: boolean; delay: number };
 export class Projectiles {
   active: Round[] = [];
   private nextId = 1;
   fire(owner: number, ray: Ray, aim: Ray, ammo: Ammo, spec: RoundSpec, count: number, targets: readonly Target[], senku = false) {
     const target = ammo === 'hound' ? lock(aim,ray.origin,spec.rangeM,targets) : null;
     const horizontal = right(ray.direction), up = cross(horizontal,ray.direction);
+    const maxCone = ammo === 'hound' ? shotRules.houndSplitConeMax : shotRules.splitConeMax;
+    const ratio = count <= 1 ? 0 : Math.min(1, Math.log2(count) / 4);
+    const cone = shotRules.cone + (maxCone - shotRules.cone) * ratio;
+    const perWave = count >= 8 ? 2 : 1;
     for (let i=0;i<count;i++) {
       const a = i*2*Math.PI/count;
       const tangent = {x:up.x*Math.cos(a)+horizontal.x*Math.sin(a),y:up.y*Math.cos(a)+horizontal.y*Math.sin(a),z:up.z*Math.cos(a)+horizontal.z*Math.sin(a)};
-      const direction = count === 1 ? ray.direction : tilted(ray.direction,tangent,shotRules.cone);
-      this.active.push({id:this.nextId++,senku,owner,faction:'player',position:ray.origin,direction,
+      const direction = count === 1 ? ray.direction : tilted(ray.direction,tangent,cone);
+      const delay = count > 1 ? Math.floor(i / perWave) * shotRules.salvoStepTicks : 0;
+      this.active.push({id:this.nextId++,senku,delay,owner,faction:'player',position:ray.origin,direction,
         remainingM:spec.rangeM,speedMps:spec.speedMps,damage:spec.damage,
         effect: ammo === 'hound' ? {kind:'homing',target,turnRadPerSec:shooting.houndTurnRadPerSec} :
           ammo === 'meteora' ? {kind:'explosive',radiusM:shooting.meteoraRadiusM} : {kind:'straight'}});
     }
   }
-  advance(targets: readonly Target[], hit: (id: number, damage: number, senku: boolean, point: Vec3)=>void) {
+  advance(
+    targets: readonly Target[],
+    hit: (id: number, damage: number, senku: boolean, point: Vec3, direction: Vec3, piercing: boolean) => void,
+    onBlast?: (point: Vec3, radiusM: number) => void,
+  ) {
     this.active = this.active.filter(p=>{
+      if (p.delay > 0) { p.delay--; return true; }
       const effect = p.effect;
       if (effect.kind === 'homing') {
         const tracking = targets.find(t=>t.id === effect.target);
@@ -70,18 +80,23 @@ export class Projectiles {
       if (impact <= travel) {
         if (effect.kind === 'explosive') {
           const point = along(ray,impact), outside = along(ray,impact-shotRules.blastOffset);
+          onBlast?.(point, effect.radiusM);
           for (const t of targets) {
             const nearest = (v: Vec3) => ({
               x:Math.max(t.box.min.x,Math.min(v.x,t.box.max.x)),
               y:Math.max(t.box.min.y,Math.min(v.y,t.box.max.y)),
               z:Math.max(t.box.min.z,Math.min(v.z,t.box.max.z)),
             });
-            if (distance(point,nearest(point)) <= effect.radiusM && visible(outside,nearest(outside))) hit(t.id,p.damage,false,point);
+            if (distance(point,nearest(point)) <= effect.radiusM && visible(outside,nearest(outside)))
+              hit(t.id,p.damage,false,point,p.direction,true);
           }
-        } else if (direct) hit(direct.id,p.damage,p.senku,along(ray,impact));
+        } else if (direct) hit(direct.id,p.damage,p.senku,along(ray,impact),p.direction,p.senku);
         return false;
       }
       p.position = along(ray,travel); p.remainingM -= travel;
+      if (p.remainingM <= 0 && effect.kind === 'explosive') {
+        onBlast?.(p.position, effect.radiusM);
+      }
       return p.remainingM > 0;
     });
   }

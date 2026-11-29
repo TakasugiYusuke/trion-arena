@@ -9,11 +9,11 @@ export const catalog = {
   },
   senkuSpeedMps: 48,
   shield: { startCost: 6, upkeepPerSecond: 6, damageFactor: 0, cooldownTicks: 12 },
-  grasshopper: { cost: 14, cooldownTicks: 48, horizontalMps: 12, verticalMps: 9 },
+  grasshopper: { cost: 14, cooldownTicks: 36, horizontalMps: 22, verticalMps: 3.8 },
 } satisfies Pick<TriggerCatalog, 'blades' | 'senkuSpeedMps' | 'shield' | 'grasshopper'>;
 
 export const rules = {
-  maxTrion: 1000, hold: { kogetsu: 30, scorpion: 18 }, momentum: 12,
+  maxTrion: 1000, hold: { kogetsu: 30, scorpion: 18 }, momentum: 20,
   bailout: 90, chest: 1.25, shieldOffset: 0.7, shieldRadius: 0.95,
   aimRange: 100, frontalCos: 0.5, kogetsuGuard: 0.8,
   dummy: { min: { x: -0.7, y: 0, z: 8.3 }, max: { x: 0.7, y: 2.4, z: 9 }, hp: 260 },

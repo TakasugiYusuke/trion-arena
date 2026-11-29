@@ -44,6 +44,8 @@ export function trainingProps(scene: THREE.Scene) {
   const shellShape = new THREE.SphereGeometry(0.22,10,8);
   const shellSurface = new THREE.MeshBasicMaterial({color:0xff6842});
   const shellMeshes: THREE.Mesh[] = [];
+  const blastShape = new THREE.SphereGeometry(1,16,12);
+  const blastMeshes: THREE.Mesh<THREE.SphereGeometry,THREE.MeshBasicMaterial>[] = [];
   const shield = new THREE.Mesh(new THREE.CircleGeometry(rules.shieldRadius,48),
     new THREE.MeshBasicMaterial({color:0x5dcfff,transparent:true,opacity:0.45,side:THREE.DoubleSide,depthWrite:false}));
   const shot = new THREE.Mesh(new THREE.OctahedronGeometry(0.22),new THREE.MeshBasicMaterial({color:0xffeab2}));
@@ -106,6 +108,20 @@ export function trainingProps(scene: THREE.Scene) {
         const shell = combat.shells[i]; mesh.visible = !!shell;
         if (shell) mesh.position.copy(shell.ray.origin);
       });
+      while (blastMeshes.length < combat.blasts.length) {
+        const mat = new THREE.MeshBasicMaterial({color:0xff7b29,transparent:true,opacity:0.7,blending:THREE.AdditiveBlending,depthWrite:false});
+        const mesh = new THREE.Mesh(blastShape,mat);
+        blastMeshes.push(mesh); scene.add(mesh);
+      }
+      blastMeshes.forEach((mesh,i)=>{
+        const blast = combat.blasts[i];
+        mesh.visible = !!blast;
+        if (!blast) return;
+        const progress = Math.min(1, Math.max(0, (visualTick - blast.tick) / shotRules.blastTicks));
+        mesh.position.copy(blast.point);
+        mesh.scale.setScalar(blast.radiusM * (0.25 + 0.75 * Math.sqrt(progress)));
+        mesh.material.opacity = 0.72 * (1 - progress);
+      });
       const ray = chestRay(combat.player);
       const player = combat.player, item = player.loadout.main[player.mainSlot];
       blade.visible = item?.kind === 'blade' && item.blade === 'scorpion' && combat.bailoutAt === null;
@@ -145,15 +161,14 @@ export function trainingProps(scene: THREE.Scene) {
       }
       shots.forEach((mesh,i)=>{
         const round = combat.projectiles.active[i];
-        mesh.visible = !!round;
-        if (!round) return;
+        mesh.visible = !!round && round.delay === 0;
+        if (!round || round.delay > 0) return;
         mesh.position.copy(round.position);
         mesh.geometry = round.senku ? senkuShape : shot.geometry;
         mesh.material = round.senku ? senkuGlow : shot.material;
         mesh.lookAt(direction.copy(round.position).add(round.direction));
       });
     },
-    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); cubeSurface.dispose(); shot.geometry.dispose(); senkuShape.dispose(); senkuGlow.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,shot,blade,panel]) mesh.material.dispose(); },
+    dispose() { armor.dispose(); cannons.forEach(({muzzle})=>muzzle.dispose()); shellShape.dispose(); shellSurface.dispose(); blastShape.dispose(); blastMeshes.forEach(m=>m.material.dispose()); cubeSurface.dispose(); shot.geometry.dispose(); senkuShape.dispose(); senkuGlow.dispose(); targets.forEach(({shell,core})=>{ shell.dispose(); core.dispose(); }); for (const mesh of [shield,shot,blade,panel]) mesh.material.dispose(); },
   };
 }
-

@@ -43,9 +43,8 @@ export function chargeStep(enemy: EnemyState, aim: Vec3, elapsed: number) {
   const start = state.chargeStart ??= enemy.position;
   const dx = aim.x-start.x, dz = aim.z-start.z, distance = Math.hypot(dx,dz);
   if (!distance) return;
-  const travel = Math.min(f.chargeM,Math.max(0,distance-f.chargeStopM));
+  const travel = Math.min(f.chargeLungeM,Math.max(0,distance-f.chargeStopM));
   const fraction = 1-(1-elapsed/f.chargeTravel)**2;
   move(enemy,start.x+dx/distance*travel*fraction-enemy.position.x,
     start.z+dz/distance*travel*fraction-enemy.position.z);
 }
-
